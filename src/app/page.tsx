@@ -228,6 +228,8 @@ export default function Home() {
     const [flashOpen, setFlashOpen] = useState(false);
     const [workspace, setWorkspace] = useState<Workspace | null>(null);
     const [definition, setDefinition] = useState<LoadedDefinition | null>(null);
+    /** The definition is for signed-in owners, and this is not one. */
+    const [needsSignIn, setNeedsSignIn] = useState(false);
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     /**
@@ -313,6 +315,7 @@ export default function Home() {
 
     // The definition follows the image, never a setting.
     useEffect(() => {
+        setNeedsSignIn(false);
         if (!workspace) { setDefinition(null); return; }
         let cancelled = false;
         if (!workspace.variant) { setDefinition(null); return; }
@@ -320,12 +323,14 @@ export default function Home() {
             .then(loaded => { if (!cancelled) setDefinition(loaded); })
             .catch(error => {
                 if (cancelled) return;
-                setNotice(error instanceof DefinitionNeedsSignIn ? t.definitionSignIn : (error as Error).message);
-                // Nothing to show on CALIBRATION without a definition; what was read is on STARTUP.
+                // Not a fault: what a sign-in adds, said beside the image (STARTUP), which is where
+                // there is something to show without a definition.
+                if (error instanceof DefinitionNeedsSignIn) setNeedsSignIn(true);
+                else setNotice((error as Error).message);
                 setTab('startup');
             });
         return () => { cancelled = true; };
-    }, [workspace, t]);
+    }, [workspace]);
 
     useEffect(() => { void listSessions().then(setSessions); }, []);
 
@@ -1322,6 +1327,7 @@ export default function Home() {
                                     onRenameSession={(s, label) => void onRenameSession(s, label)}
                                     canSend={preview && !signedOut}
                                     signedOut={signedOut}
+                                    needsSignIn={needsSignIn}
                                     cloudPanel={preview ? (
                                         <CloudPanel
                                             cloud={cloud}
@@ -1757,6 +1763,7 @@ function StartupPane({
     onRenameSession,
     canSend,
     signedOut,
+    needsSignIn,
     cloudPanel,
 }: {
     link: ReturnType<typeof useSmg2Link>;
@@ -1777,6 +1784,8 @@ function StartupPane({
     /** SEND exists on the ACW build only, and not while signed out; COPY works everywhere. */
     canSend: boolean;
     signedOut: boolean;
+    /** The image in hand has a definition, for signed-in owners only. */
+    needsSignIn: boolean;
     /** What this owner has saved, beside what this device holds. Null off the preview. */
     cloudPanel: React.ReactNode;
 }) {
@@ -1940,6 +1949,9 @@ function StartupPane({
                             {share.uploaded && <Pill tone="ok">{C.vSynced}</Pill>}
                         </div>
                     </div>
+                )}
+                {needsSignIn && (
+                    <p className="mt-3 max-w-[70ch] text-[11px] leading-relaxed text-slate-400">{t.definitionSignIn}</p>
                 )}
                 {workspace && checksum && (
                     <Well className="mt-3">

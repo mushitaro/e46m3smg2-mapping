@@ -82,6 +82,7 @@ export function PreviewNoticeDialog({ onConfirm }: { onConfirm: (dontShowAgain: 
                         <div className="space-y-2 border-t border-slate-800 pt-3">
                             <h3 className="font-bold text-slate-100">{NOTICE_TITLE}</h3>
                             <p>{n.open}</p>
+                            <p>{n.limits}</p>
                             <p>{n.ai}</p>
                             <p>{n.lead}</p>
                             <ul className="space-y-2">

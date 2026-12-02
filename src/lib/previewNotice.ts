@@ -93,6 +93,8 @@ export const DISCLAIMER: Record<Lang, DisclaimerText> = {
 export interface PreviewNoticeText {
     /** Open to everyone; nothing sent while not signed in. */
     open: string;
+    /** What works without a sign-in, and what one adds — the XDFs and BMW's files are for owners only. */
+    limits: string;
     /** Who the AI features are for. */
     ai: string;
     /** Leads the list: what goes while signed in, and why. */
@@ -119,6 +121,7 @@ export interface PreviewNoticeText {
 export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
     ja: {
         open: ACW_COPY.ja.open,
+        limits: 'サインインしていないときにできるのは、車からの読み出しとファイルへの書き出しまでです。XDF での解読・編集と、STOCK との比較は、サインインすると使えます。',
         ai: ACW_COPY.ja.ai(AI_FEATURES.ja),
         lead: ACW_COPY.ja.sentWhenSignedIn,
         sessionsTitle: '保存したセッション',
@@ -139,6 +142,7 @@ export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
     },
     en: {
         open: ACW_COPY.en.open,
+        limits: 'Without a sign-in it reads from the car and saves to a file. Decoding and editing with the XDF, and comparing with STOCK, are there once you sign in.',
         ai: ACW_COPY.en.ai(AI_FEATURES.en),
         lead: ACW_COPY.en.sentWhenSignedIn,
         sessionsTitle: 'Sessions you save',

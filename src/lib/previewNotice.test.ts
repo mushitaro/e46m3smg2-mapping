@@ -373,12 +373,12 @@ describe('nothing is sent without a sign-in', () => {
 
 describe('the gate, as this app builds it', () => {
     /** One request through every handler in functions/_middleware.ts; the last `next` is the file. */
-    async function through(path: string, env: Record<string, string>) {
+    async function through(path: string, env: Record<string, string>, cookie?: string) {
         // A variable path: the functions have their own tsconfig, and are not this project's to check.
         const module = '../../functions/_middleware';
         const { onRequest } = await import(/* @vite-ignore */ module) as { onRequest: ((ctx: unknown) => Promise<Response>)[] };
         vi.stubGlobal('caches', { default: { match: async () => undefined, put: async () => {} } });
-        const request = new Request(`http://localhost:5048${path}`);
+        const request = new Request(`http://localhost:5048${path}`, cookie ? { headers: { cookie } } : {});
         const data: Record<string, unknown> = {};
         const run = (i: number): Promise<Response> => (i === onRequest.length
             ? Promise.resolve(new Response('the file', { status: 200 }))
@@ -397,12 +397,45 @@ describe('the gate, as this app builds it', () => {
         expect(await through('/sw.js', {})).toBe(401);
     });
 
-    it('gives the files that are not ours to a signed-in owner only, open or not', async () => {
-        for (const path of ['/factory/Y7843259.0DA', '/FACTORY/Y7843259.0DA', '//factory/Y7843259.0DA', '/%66actory/Y7843259.0DA',
-            '/xdf/Siemens_SMG_II_510_24K.xdf']) {
+    const NOT_OURS = [
+        ...['56', '57', '58', '59'].map(n => `/factory/Y78432${n}.0DA`),
+        '/xdf/Siemens_SMG_II_510_24K.xdf', '/xdf/Siemens_SMG_II_510_512K.xdf',
+        // The same files, spelled other ways.
+        '/FACTORY/Y7843259.0DA', '//factory/Y7843259.0DA', '/%66actory/Y7843259.0DA', '/factory%2FY7843259.0DA',
+        '/./xdf/Siemens_SMG_II_510_24K.xdf', '/%78df/Siemens_SMG_II_510_24K.xdf', '/xdf/Siemens_SMG_II_510_24K.xdf?x=1',
+    ];
+
+    it('gives the files that are not ours to a signed-in owner, and to nobody who opens their address', async () => {
+        for (const path of NOT_OURS) {
             expect(await through(path, OPEN), path).toBe(401);
             expect(await through(path, { ...OPEN, ...OWNER }), path).toBe(200);
         }
+    });
+
+    it('nor to a sign-in without the right, one m3 ended, or while m3 cannot be asked', async () => {
+        const answers: [string, () => Response | Promise<Response>, number][] = [
+            ['the right', () => Response.json({ active: true, account_id: OWNER.GATE_DEV_ACCOUNT, scopes: ['owner_preview'] }), 200],
+            ['no right', () => Response.json({ active: true, account_id: OWNER.GATE_DEV_ACCOUNT, scopes: ['account'] }), 401],
+            ['ended', () => Response.json({ active: false }), 401],
+            ['m3 down', () => Promise.reject(new Error('down')), 401],
+        ];
+        let n = 0;
+        for (const [what, answer, status] of answers) {
+            vi.stubGlobal('fetch', vi.fn(async () => answer()));
+            // A token of its own each time: the gate remembers the ones it let in for a minute.
+            const cookie = `__Host-owner=${'abcd'[n++].repeat(43)}`;
+            expect(await through('/xdf/Siemens_SMG_II_510_24K.xdf', OPEN, cookie), what).toBe(status);
+            expect(await through('/factory/Y7843259.0DA', OPEN, cookie), what).toBe(status);
+            expect(await through('/', OPEN, cookie), `${what}: the app itself`).toBe(200);
+        }
+    });
+
+    it('lists every local file the deploy puts in, so none is served without being thought of', () => {
+        const deploy = readFileSync(join(__dirname, '..', '..', 'scripts', 'deploy.mjs'), 'utf8');
+        const block = /REQUIRED_LOCAL = \[([^\]]*)\]/.exec(deploy)![1];
+        const files = [...block.matchAll(/'([^']+)'/g)].map(m => `/${m[1]}`);
+        expect(files.length).toBeGreaterThan(0);
+        for (const file of files) expect(NOT_OURS, file).toContain(file);
     });
 });
 

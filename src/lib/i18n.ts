@@ -399,8 +399,8 @@ const EN: Catalog = {
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
     definitionSignIn:
-        'Read and kept on this device; EXPORT saves it to a file. Decoding and editing use an XDF this '
-        + 'tool may not redistribute, so they work once you sign in.',
+        'Kept on this device; EXPORT saves it to a file. Decoding and editing with the XDF, and comparing '
+        + 'with STOCK, are there once you sign in.',
     syncExpired:
         'Sign in to use SYNC. Nothing was sent, and the session is safe on this device — SIGN IN is '
         + 'offered once the cable is disconnected.',
@@ -611,8 +611,8 @@ const JA: Catalog = {
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
     definitionSignIn:
-        '読み出したものはこの端末に残り、EXPORT でファイルに書き出せます。解読と編集に使う XDF は'
-        + '再配布できないため、サインインすると使えます。',
+        'この端末に残り、EXPORT でファイルに書き出せます。XDF での解読・編集と、STOCK との比較は、'
+        + 'サインインすると使えます。',
     syncExpired:
         'SYNC は、サインインすると使えます。何も送信していません。セッションはこの端末に残っています。'
         + 'ケーブルを外している間、SIGN IN が出ます。',

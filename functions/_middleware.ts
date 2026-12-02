@@ -31,8 +31,9 @@ const gate = createGate({
 });
 
 /**
- * Served to a signed-in owner only, whether the gate is open or closed (THIRD-PARTY-NOTICES.md §2):
- * BMW's factory calibrations and the MS4X Dev Team's XDFs. The app says what is missing without them.
+ * Served to a signed-in owner only, whether the gate is open or closed (operator, 2026-12-02; §2 of
+ * THIRD-PARTY-NOTICES.md): BMW's factory calibrations and the MS4X Dev Team's XDFs. Nobody else gets
+ * them by opening the address either. The app says what a sign-in adds.
  */
 const OWNER_ONLY = ['/factory/', '/xdf/'];
 

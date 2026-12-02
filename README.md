@@ -17,7 +17,7 @@ Reads the calibration of the BMW E46 M3's SMG II transmission ECU (Siemens SMG2,
 
 - Runs on: a PC (Chrome or Edge, Web Serial) or Android (Chrome, WebUSB). Not on iOS, which has neither. `/link-check` in the app says which route your device has.
 - Needs: a K+DCAN cable with the ignition on and the engine stopped — or only a file you already have.
-- Decoding and editing use an XDF that may not be redistributed, so for now they need a sign-in. Reading, checking and saving to a file do not.
+- Without a sign-in: reading from the car and saving to a file. Decoding and editing with the XDF, and comparing with STOCK, are there once you sign in.
 - No car at hand: PRACTICE MODE on the hub runs the whole path against a simulated ECU.
 
 ## With your AI
@@ -31,19 +31,25 @@ Reads the calibration of the BMW E46 M3's SMG II transmission ECU (Siemens SMG2,
 
 ## What it can do
 
+Anyone, without a sign-in:
+
 - **Read the calibration window (24 KiB)**, always twice and compared. About two minutes.
 - **Read the whole flash (512 KiB)**, about 18 minutes, or 36 with a second pass to compare. Stopped or cut short, what arrived is kept and can be saved.
 - **Find where the calibration is** (PROBE): reads the identification at each candidate and reports what it found; you can also set segment and base by hand.
-- **Open a `.bin`** you already have, 24 KiB or 512 KiB.
-- **Show every item of the MS4X definition by name** (111, all editable) as a table, graph, bit field or shift points, with this project's corrections applied and marked.
-- **Edit**, with each value held as the raw number the flash stores and refused or limited where it would not fit.
-- **Compare** your edits with the file as it was read and, signed in, with BMW's four factory calibrations, item by item.
-- **Save to a file** (EXPORT): the edited `.bin` with its checksum corrected, and a text file listing every change. No byte outside the edited cells and the checksum moves.
-- **See what the definition does not cover**, and, from a 512 KiB file, the disassembled program: which functions read which item.
-- **Keep every file you have held** on the device, with its edits, to reopen later.
-- **Check a write before anyone makes one** (FLASH): the preconditions, and what would be erased. Nothing is written.
+- **Open a `.bin`** you already have, 24 KiB or 512 KiB, and check its checksum.
+- **Save to a file** (EXPORT) what was read or opened.
+- **Keep every file you have held** on the device, to reopen later.
 
-With MOROMI, signed in: SYNC saves a session (the file, how it was read, your edits) to your account, to open on another device; a record of each read and failure is filed, so that a fault can be looked into.
+With MOROMI, signed in, also:
+
+- **Show every item of the MS4X definition by name** (111, all editable) as a table, graph, bit field or shift points, with this project's corrections applied and marked.
+- **Edit**, with each value held as the raw number the flash stores and refused or limited where it would not fit. EXPORT then saves the edited `.bin` with its checksum corrected and a text file listing every change; no byte outside the edited cells and the checksum moves.
+- **Compare with STOCK**: your edits against the file as it was read and BMW's four factory calibrations, item by item.
+- **See what the definition does not cover**, and, from a 512 KiB file, the disassembled program: which functions read which item.
+- **Check a write before anyone makes one** (FLASH): the preconditions, and what would be erased. Nothing is written.
+- **SYNC** a session (the file, how it was read, your edits) to your account, to open on another device. A record of each read and failure is filed, so that a fault can be looked into.
+
+The XDFs and the factory calibrations are other people's, and are served to signed-in owners only.
 
 ## Safety
 
