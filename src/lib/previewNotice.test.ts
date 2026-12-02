@@ -412,6 +412,29 @@ describe('the gate, as this app builds it', () => {
         }
     });
 
+    // The same folders, spelled so that a prefix test on the decoded path does not see them. Each its own
+    // test, so a failing guard says which spellings it lets out.
+    const SPELLED_AROUND = [
+        // A backslash, which the asset server reads as a slash.
+        '/%5cfactory/Y7843259.0DA', '/%5Cxdf/a.xdf', '/%5c%5cfactory%5cY7843259.0DA', '/xdf%5ca.xdf', '/factory%5CY7843259.0DA',
+        // Another folder first, and back out of it.
+        '/x%2f..%2ffactory%2fY7843259.0DA', '/x/..%5cfactory%5cY7843259.0DA', '/x/..%2fxdf%2fa.xdf', '/.%2ffactory/Y7843259.0DA',
+        // Case and escapes together.
+        '/%5c%46aCt%4fRy%2FY7843259.0DA', '/x%2F%2e%2e%2F%58Df%5Ca.xdf', '/%58%44%46%5Ca.xdf',
+        // An escape that is none: the rest of the path still says where it is.
+        '/%zz/factory/Y7843259.0DA', '/factory/%', '/%66actory/%', '/%66actory/%zz', '/%5cxdf/%E3%81',
+    ];
+    for (const path of SPELLED_AROUND) {
+        it(`keeps ${path} to a signed-in owner`, async () => {
+            expect(await through(path, OPEN)).toBe(401);
+            expect(await through(path, { ...OPEN, ...OWNER })).toBe(200);
+        });
+    }
+
+    it('decodes once, as the asset server does: an escaped escape names no file and is left to its 404', async () => {
+        for (const path of ['/%255cfactory/Y7843259.0DA', '/xdf%255ca.xdf']) expect(await through(path, OPEN), path).toBe(200);
+    });
+
     it('nor to a sign-in without the right, one m3 ended, or while m3 cannot be asked', async () => {
         const answers: [string, () => Response | Promise<Response>, number][] = [
             ['the right', () => Response.json({ active: true, account_id: OWNER.GATE_DEV_ACCOUNT, scopes: ['owner_preview'] }), 200],

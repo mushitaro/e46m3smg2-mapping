@@ -38,12 +38,15 @@ const gate = createGate({
 const OWNER_ONLY = ['/factory/', '/xdf/'];
 
 const ownerOnlyFiles: PagesFunction<unknown, string, Record<string, unknown>> = async context => {
-    const { pathname } = new URL(context.request.url);
-    // Decoded, and case folded: the asset server may be more forgiving than a prefix test.
-    let path = pathname;
-    try { path = decodeURIComponent(pathname); } catch { /* not a path any file has */ }
-    path = path.replace(/\/{2,}/g, '/').toLowerCase();
-    if (OWNER_ONLY.some(prefix => path.startsWith(prefix)) && !ownerOf(context.data)) return unauthorized();
+    // Decoded, backslashes read as slashes, case folded, and the folder looked for anywhere in the path:
+    // the asset server is more forgiving than a prefix test (`/%5cfactory/...` and
+    // `/x%2f..%2ffactory/...` reached the file under `wrangler pages dev`). No other address of this app
+    // has a folder of these names.
+    const path = new URL(context.request.url).pathname
+        // Byte by byte, not decodeURIComponent: that gives up on the whole path over one bad escape.
+        .replace(/%([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+        .replaceAll('\\', '/').replace(/\/{2,}/g, '/').toLowerCase();
+    if (OWNER_ONLY.some(dir => path.includes(dir)) && !ownerOf(context.data)) return unauthorized();
     return context.next();
 };
 
