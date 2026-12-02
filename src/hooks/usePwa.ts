@@ -21,10 +21,10 @@
  * running, because an eighteen-minute read is exactly when downloading a new build over a phone
  * tether is the wrong thing to be doing.
  *
- * **On WORKS it also learns when the gate has turned this device away.** Every file there is
+ * **On ACW it also learns when the gate has turned this device away.** Every file there is
  * behind the owner gate, and once the sign-in lapses the gate answers `sw.js` with 401: the update
  * check fails in silence, `registration.update()` says only that it failed, and the cached build
- * runs on. So the WORKS build asks the gate itself — `HEAD /sw.js`, past every cache — when the page
+ * runs on. So the ACW build asks the gate itself — `HEAD /sw.js`, past every cache — when the page
  * loads, when an update check fails, when the network comes back, and when the page asks
  * (`recheckSignIn`). A 401 is published as `lapse`, with whether this device's clock agreed with
  * the gate's (`clockAgrees`); while it did not, the question is asked again every half minute,
@@ -62,7 +62,7 @@ export interface PwaState {
     readonly installed: boolean;
     readonly online: boolean;
     /**
-     * WORKS only: the gate answered this device 401 — the sign-in has lapsed, and no new build can
+     * ACW only: the gate answered this device 401 — the sign-in has lapsed, and no new build can
      * arrive. `clockOk`: this device's clock agreed with the gate's when it did. Null while the gate
      * lets it in, before it has been asked, and always on production.
      */
@@ -75,7 +75,7 @@ export interface PwaApi extends PwaState {
     reload(): void;
     /** Switch to the waiting build, then reload onto it. Only from UPDATE, only while idle. */
     applyUpdate(): Promise<void>;
-    /** WORKS only: ask the gate now — something else (an API call, the status poll) heard 401. */
+    /** ACW only: ask the gate now — something else (an API call, the status poll) heard 401. */
     recheckSignIn(): void;
 }
 
@@ -88,7 +88,7 @@ const CLOCK_RETRY_MS = 30_000;
 /**
  * @param busy true while a cable is connected or an operation runs. No update check is started
  *   while it is true; the page also hides UPDATE for the same span.
- * @param gated true on the WORKS build, whose every file is behind the owner gate: only then is the
+ * @param gated true on the ACW build, whose every file is behind the owner gate: only then is the
  *   gate asked anything (see the header).
  */
 export function usePwa(busy: boolean, gated = false): PwaApi {
@@ -105,7 +105,7 @@ export function usePwa(busy: boolean, gated = false): PwaApi {
     /** Kept in a ref so the visibility handler never closes over a stale value. */
     const busyRef = useRef(busy);
     busyRef.current = busy;
-    /** A ref too: the page only learns it is WORKS after hydration, after the listeners are set. */
+    /** A ref too: the page only learns it is ACW after hydration, after the listeners are set. */
     const gatedRef = useRef(gated);
     gatedRef.current = gated;
     const askingRef = useRef(false);
@@ -200,7 +200,7 @@ export function usePwa(busy: boolean, gated = false): PwaApi {
                     // `sw.js` came back as the app, so the gate let this device in.
                     if (gatedRef.current) setState(s => (s.lapse ? { ...s, lapse: null } : s));
                 })
-                // The failure says only that it failed. On WORKS, ask the gate why.
+                // The failure says only that it failed. On ACW, ask the gate why.
                 .catch(() => void askGate());
         };
         document.addEventListener('visibilitychange', onVisible);
@@ -239,7 +239,7 @@ export function usePwa(busy: boolean, gated = false): PwaApi {
     }, [askGate]);
 
     /**
-     * Once the page knows it is WORKS. The browser's own check on load is the one a lapse hides:
+     * Once the page knows it is ACW. The browser's own check on load is the one a lapse hides:
      * it fails without a word, so this asks the gate directly.
      */
     useEffect(() => {

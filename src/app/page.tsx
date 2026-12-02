@@ -119,11 +119,13 @@ import {
 import { editsFromShared, parseSharedEdits } from '@/lib/cloudRestore';
 import { PROJECT_REPO_URL, privacyUrl } from '@/lib/links';
 import { reauthHref } from '@/lib/owner-sync';
-import { confirmNotice, usePreviewNoticeOpen } from '@/lib/previewNotice';
+import { ACW_COPY } from '@/lib/acwCopy';
+import { AI_FEATURES, confirmNotice, usePreviewNoticeOpen } from '@/lib/previewNotice';
 import { claimRepass, lastRepass, signInAction } from '@/lib/signIn';
 import { useBuildLabel, usePreviewBuild } from '@/lib/variant';
 import { useCloud } from '@/hooks/useCloud';
 import {
+    DefinitionNeedsSignIn,
     describeUnknownLength,
     loadDefinition,
     variantForLength,
@@ -226,6 +228,8 @@ export default function Home() {
     const [flashOpen, setFlashOpen] = useState(false);
     const [workspace, setWorkspace] = useState<Workspace | null>(null);
     const [definition, setDefinition] = useState<LoadedDefinition | null>(null);
+    /** The definition is for signed-in owners, and this is not one. */
+    const [needsSignIn, setNeedsSignIn] = useState(false);
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     /**
@@ -234,30 +238,36 @@ export default function Home() {
      */
     const linkBusy = link.phase !== 'disconnected';
     /**
-     * The owner preview, or not. Everything SYNC — the hub face, SEND, the CLOUD list, the records
+     * The ACW build, or not. Everything SYNC — the hub face, SEND, the CLOUD list, the records
      * filed on their own, the status poll — is drawn and run only when this is true, and a
      * production build (no `app-variant`) makes no request to the gate or the API at all. It also
-     * tells the update check that the gate is there to ask (usePwa).
+     * tells the update check that the gate is there to ask (usePwa). The build is open to everyone;
+     * what needs a sign-in asks `cloud.gate`, and the request paths ask again (ownerApi.ts).
      */
     const preview = usePreviewBuild();
     const pwa = usePwa(linkBusy, preview);
     /**
-     * Not while the WORKS sign-in has lapsed, either. The header then says no update can arrive,
+     * Not while the ACW sign-in has lapsed, either. The header then says no update can arrive,
      * and a pulsing UPDATE beside it would say one had. A build that installed before the lapse
      * stays installed, and is offered again once the gate lets this device back in.
      */
     const updateOffered = pwa.updated && !linkBusy && !pwa.lapse;
-    /** What this build is called — WORKS on the preview, nothing on production. The badge only. */
+    /** What this build is called — ACW on the preview, nothing on production. The badge only. */
     const buildLabel = useBuildLabel();
     /**
-     * The preview's first-run notice — what it sends and why — until the owner confirms it on this
-     * browser. While it is up the page behind it is `inert`, so nothing there can be pressed or
+     * The first-run dialog — the disclaimer, and what the build sends and why — until it is answered
+     * on this browser, signed in or not. While it is up the page behind it is `inert`, so nothing there can be pressed or
      * focused, and SYNC makes no request: not the status poll, not the outbox, not a record. The
      * cloud hook is off, and every request path asks `syncAllowed()` besides (previewNotice.ts).
      * Production has no notice; this is always false there.
      */
     const noticeOpen = usePreviewNoticeOpen();
     const cloud = useCloud(preview && !noticeOpen);
+    /**
+     * Not signed in — lapsed, or never. SYNC and SEND are not offered then, and the CLOUD section
+     * says they can be with a sign-in. `unknown` is not this: offline, they stay and say why.
+     */
+    const signedOut = cloud.gate === 'expired';
     /** The CLOUD row being restored or deleted. */
     const [cloudBusy, setCloudBusy] = useState<string | null>(null);
 
@@ -305,12 +315,20 @@ export default function Home() {
 
     // The definition follows the image, never a setting.
     useEffect(() => {
+        setNeedsSignIn(false);
         if (!workspace) { setDefinition(null); return; }
         let cancelled = false;
         if (!workspace.variant) { setDefinition(null); return; }
         loadDefinition(workspace.variant)
             .then(loaded => { if (!cancelled) setDefinition(loaded); })
-            .catch(error => { if (!cancelled) setNotice((error as Error).message); });
+            .catch(error => {
+                if (cancelled) return;
+                // Not a fault: what a sign-in adds, said beside the image (STARTUP), which is where
+                // there is something to show without a definition.
+                if (error instanceof DefinitionNeedsSignIn) setNeedsSignIn(true);
+                else setNotice((error as Error).message);
+                setTab('startup');
+            });
         return () => { cancelled = true; };
     }, [workspace]);
 
@@ -474,14 +492,17 @@ export default function Home() {
         try {
             const kind: DiagnosticKind = link.lastFailure?.kind ?? (link.lastRead ? 'read' : 'manual');
             const result = await sendDiagnostic(buildDiagnostic(kind));
+            if (result.expired) cloud.markExpired();
             setDiagNote(result.ok
                 ? t.diagSent((result.uploadedBytes / 1024).toFixed(1), result.id.slice(0, 8))
-                : result.queued ? t.diagQueued : t.syncFailed(result.error ?? 'unknown'));
+                : result.queued ? t.diagQueued
+                : result.expired ? ACW_COPY[lang].signInToUse(AI_FEATURES[lang])
+                : t.syncFailed(result.error ?? 'unknown'));
             if (result.ok) void cloud.refresh();
         } finally {
             setDiagBusy(false);
         }
-    }, [diagBusy, link.lastFailure, link.lastRead, buildDiagnostic, t, cloud]);
+    }, [diagBusy, link.lastFailure, link.lastRead, buildDiagnostic, t, lang, cloud]);
 
     /**
      * Records file themselves: once after every read that finishes, and once after every connect,
@@ -784,7 +805,7 @@ export default function Home() {
         if (!wide) setTreeCollapsed(true);
     }, [wide]);
 
-    const hub = hubConfig(link, workspace, onRead, share, zbNumber, t, scope, verify, preview);
+    const hub = hubConfig(link, workspace, onRead, share, zbNumber, t, scope, verify, preview && !signedOut);
     const errors = definition?.findings.filter(f => f.severity === 'error') ?? [];
     const hardware = hardwareNumberOf(link.manufacturerData);
     const spaceText = link.addressSpace
@@ -874,8 +895,7 @@ export default function Home() {
     }, [cloudBusy, cloud, t]);
 
     /**
-     * SIGN IN, in the header, when the preview session has lapsed — offered only when it is safe to
-     * leave the page: online (an offline "expired" is not knowable, and m3 would not load), the link
+     * SIGN IN — offered only when it is safe to leave the page: online (an offline "expired" is not knowable, and m3 would not load), the link
      * disconnected, nothing saving or restoring. It is a same-tab trip through m3 and back, because
      * m3 only sees its own cookie on a top-level navigation. Edits are kept on this device, but the
      * owner is asked first all the same.
@@ -901,6 +921,14 @@ export default function Home() {
         now: Date.now(),
     });
     const lapseShown = signIn === 'notice-signin' || signIn === 'notice-clock';
+    /**
+     * With the gate open it turns nobody away, so there is no lapse to find and updates do arrive —
+     * but an owner who was signed in on this device and no longer is should be told, where the lapse
+     * is told (tsunagi-m-chrome §1). Never by leaving the page: the app works as it is. Someone who
+     * never signed in here is not told anything in the header; CLOUD has the sign-in for them.
+     */
+    const lapsedOpen = signedOut && cloud.before && !lapseShown && signIn !== 'repass';
+    const signInNews = lapseShown || lapsedOpen;
     useEffect(() => {
         if (signIn !== 'repass') return;
         const now = Date.now();
@@ -910,8 +938,9 @@ export default function Home() {
         setRepassedAt(now);
         if (claimed) window.location.assign(reauthHref());
     }, [signIn]);
-    // A 401 heard elsewhere — the status poll, an API call — goes through the same question to the
-    // gate, which is what knows whether the clock agrees.
+    // `expired` heard elsewhere — the status poll, an API call — goes through the same question to the
+    // gate, which is what knows whether the clock agrees. Closed, it answers 401; open, it lets the
+    // device in, and there is no lapse.
     const { recheckSignIn } = pwa;
     useEffect(() => {
         if (cloud.gate === 'expired') recheckSignIn();
@@ -1102,17 +1131,17 @@ export default function Home() {
                     {/* On a phone it stands down while the sign-in notice is up: squeezed beside it,
                         it came to one letter at 360px and two at 390, which names nothing. The LED
                         and the badge stay; from 640px — the head unit is 683 — there is room again. */}
-                    <h1 className={`${WORDMARK} ${lapseShown ? 'hidden min-[640px]:block' : ''} min-w-0 max-w-[60%] overflow-hidden text-ellipsis whitespace-nowrap text-slate-200 min-[900px]:max-w-none`}>
+                    <h1 className={`${WORDMARK} ${signInNews ? 'hidden min-[640px]:block' : ''} min-w-0 max-w-[60%] overflow-hidden text-ellipsis whitespace-nowrap text-slate-200 min-[900px]:max-w-none`}>
                         E46M3SMG2 <MMark /> MAPPING
                     </h1>
-                    {/* What this build is called: WORKS on the owners' build, nothing on the release.
+                    {/* What this build is called: ACW on the owners' build, nothing on the release.
                         Amber, because it is not the release; a tag, not a control. */}
                     {buildLabel && <Pill tone="caution">{buildLabel}</Pill>}
                     {/* Which build this is, once you are already inside it. Below 900px the build id
                         gives its room to the badge; it stays in STARTUP › CONNECTION › BUILD. And
                         there the version stands down while the sign-in notice is up — the two
                         would crowd one phone header, and the notice is the one with news. */}
-                    <span className={`${lapseShown ? 'hidden min-[900px]:inline' : ''} shrink-0 whitespace-nowrap font-mono text-[9px] text-slate-500`}>
+                    <span className={`${signInNews ? 'hidden min-[900px]:inline' : ''} shrink-0 whitespace-nowrap font-mono text-[9px] text-slate-500`}>
                         V{APP_VERSION}<span className="hidden min-[900px]:inline"> · {BUILD_ID}</span>
                     </span>
                     {!CAPABILITIES.canWriteToEcu && <span className="hidden min-[900px]:inline"><Pill tone="ok">{C.readOnly}</Pill></span>}
@@ -1132,24 +1161,27 @@ export default function Home() {
                             <span className="hidden min-[900px]:inline">{C.offline}</span>
                         </span>
                     )}
-                    {/* The lapsed WORKS sign-in (lib/signIn.ts), on every width — on a phone this is
+                    {/* The lapsed ACW sign-in (lib/signIn.ts), on every width — on a phone this is
                         the corner UPDATE lands in, and what the lapse costs is updates. The head
                         unit is where it happens, and a reason kept on `title` does not exist on a
                         touch screen, so the short form is drawn: its two halves as two lines on a
-                        phone, one line from 640px, the long form on the title. The one SIGN IN on
-                        the page (CloudPanel points here), only where leaving is safe. The clock
-                        case has nothing to press: it is retried by itself once the clock is right. */}
-                    {lapseShown && (
+                        phone, one line from 640px, the long form on the title. While it is up it is
+                        the one SIGN IN on the page (CloudPanel has none then), only where leaving is
+                        safe. The clock case has nothing to press: it is retried by itself once the
+                        clock is right. With the gate open the same corner says only that the
+                        sign-in has lapsed, because nothing else has changed. */}
+                    {signInNews && (
                         <span className="flex items-center gap-3">
                             <span
-                                title={signIn === 'notice-clock' ? t.clockHint : t.lapsedHint}
+                                title={lapsedOpen ? ACW_COPY[lang].lapsed(AI_FEATURES[lang])
+                                    : signIn === 'notice-clock' ? t.clockHint : t.lapsedHint}
                                 className="text-[11px] leading-[14px] text-amber-400 min-[640px]:whitespace-nowrap"
                             >
-                                {(signIn === 'notice-clock' ? t.clockNotice : t.lapsedNotice).map(half => (
+                                {(lapsedOpen ? ACW_COPY[lang].lapsedShort : signIn === 'notice-clock' ? t.clockNotice : t.lapsedNotice).map(half => (
                                     <span key={half} className="block whitespace-nowrap min-[640px]:inline">{half}</span>
                                 ))}
                             </span>
-                            {signIn === 'notice-signin' && canLeave && (
+                            {(lapsedOpen || signIn === 'notice-signin') && canLeave && (
                                 <TextButton className="-my-3 shrink-0 py-3" onClick={onReauth}>{C.bSignIn}</TextButton>
                             )}
                         </span>
@@ -1293,12 +1325,16 @@ export default function Home() {
                                     onOpenSession={s => void onOpenSession(s)}
                                     onDeleteSession={s => void onDeleteSession(s)}
                                     onRenameSession={(s, label) => void onRenameSession(s, label)}
-                                    canSend={preview}
+                                    canSend={preview && !signedOut}
+                                    signedOut={signedOut}
+                                    needsSignIn={needsSignIn}
                                     cloudPanel={preview ? (
                                         <CloudPanel
                                             cloud={cloud}
                                             busyId={cloudBusy}
                                             canRestore={!linkBusy}
+                                            canSignIn={canLeave}
+                                            onSignIn={signInNews ? null : onReauth}
                                             onRestore={row => void onRestoreCloud(row)}
                                             onDeleteSession={row => void onDeleteCloudSession(row)}
                                             onDeleteDiagnostic={row => void onDeleteCloudDiagnostic(row)}
@@ -1726,6 +1762,8 @@ function StartupPane({
     onDeleteSession,
     onRenameSession,
     canSend,
+    signedOut,
+    needsSignIn,
     cloudPanel,
 }: {
     link: ReturnType<typeof useSmg2Link>;
@@ -1743,8 +1781,11 @@ function StartupPane({
     onOpenSession: (session: SessionRecord) => void;
     onDeleteSession: (session: SessionRecord) => void;
     onRenameSession: (session: SessionRecord, label: string) => void;
-    /** SEND exists on the preview only; COPY works everywhere. */
+    /** SEND exists on the ACW build only, and not while signed out; COPY works everywhere. */
     canSend: boolean;
+    signedOut: boolean;
+    /** The image in hand has a definition, for signed-in owners only. */
+    needsSignIn: boolean;
     /** What this owner has saved, beside what this device holds. Null off the preview. */
     cloudPanel: React.ReactNode;
 }) {
@@ -1909,6 +1950,9 @@ function StartupPane({
                         </div>
                     </div>
                 )}
+                {needsSignIn && (
+                    <p className="mt-3 max-w-[70ch] text-[11px] leading-relaxed text-slate-400">{t.definitionSignIn}</p>
+                )}
                 {workspace && checksum && (
                     <Well className="mt-3">
                         <p className="text-[11px] leading-relaxed text-slate-400">
@@ -1933,7 +1977,7 @@ function StartupPane({
                 </Section>
             )}
 
-            <LogSection link={link} busy={diag.busy} note={diag.note} onSend={canSend ? diag.onSend : null} onCopy={diag.onCopy} />
+            <LogSection link={link} busy={diag.busy} note={diag.note} onSend={canSend ? diag.onSend : null} signedOut={signedOut} onCopy={diag.onCopy} />
         </Pane>
     );
 }
@@ -1972,12 +2016,14 @@ function LogSection({
     busy,
     note,
     onSend,
+    signedOut,
     onCopy,
 }: {
     link: ReturnType<typeof useSmg2Link>;
     busy: boolean;
     note: string | null;
     onSend: (() => void) | null;
+    signedOut: boolean;
     onCopy: () => void;
 }) {
     const { t } = useLang();
@@ -2004,7 +2050,7 @@ function LogSection({
             }
             note={link.lastFailure
                 ? t.lastFailure(link.lastFailure.kind, link.lastFailure.message)
-                : t.logNote}
+                : signedOut ? t.logNoteSignedOut : t.logNote}
         >
             {link.log.length === 0 ? (
                 <EmptyState Icon={Radio} label={C.awaitingLog} />

@@ -29,7 +29,7 @@
  * the one value that turns SYNC on (`isPreviewBuild()` in `src/lib/owner-sync.ts`). Production has
  * no tag at all, and makes no SYNC request.
  *
- * The label is looked up for the variant in `scripts/brand-label.mjs` — `preview` is called WORKS
+ * The label is looked up for the variant in `scripts/brand-label.mjs` — `preview` is called ACW
  * (operator, 2026-09-25) — and is display only: the three names above, and `app-label`, which the
  * header's badge reads. Nothing compares it. Neither is computed from the other, so what the owners'
  * build is called can change without changing what it does, and the reverse.

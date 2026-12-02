@@ -74,7 +74,7 @@ interface Props {
     onInstall: () => void;
     /** CREDITS — who this is built on, and the MESH colophon. Same place as in the header. */
     onOpenCredits: () => void;
-    /** The WORKS build's privacy section; null on a build that draws no PRIVACY link. */
+    /** The ACW build's privacy section; null on a build that draws no PRIVACY link. */
     privacyHref: string | null;
     /** Which build this page's code came from. */
     buildLabel?: string;

@@ -1,32 +1,30 @@
 'use client';
 
 /**
- * The preview's first-run notice: what it sends, when, what for, who can see it and how it goes —
- * in front of the owner before any of it leaves the device.
+ * The ACW build's first-run dialog: the disclaimer, and what the build sends, when, what for, who can
+ * see it and how it goes — in front of everyone, signed in or not.
  *
- * It used to be a page on m3 that every preview app's first visit was routed through before the app
- * issued its session. The operator decided on 2026-09-24 that the page was one more stop between the
- * owner and the tool, and that the confirmation belongs in the app's own first-run dialog, as TUNER's
- * disclaimer is. Here it is more than a stop on the way in: `syncAllowed()` is the question every
- * request path in this app asks first (`sync.ts`, `diagnostics.ts`, `useCloud`), so nothing is sent
- * until the owner has pressed 確認して続ける on this browser.
+ * Two things in one dialog, as TUNER's is (tsunagi-m-ux §6): five lines that are agreed to, and under
+ * them the notice, which is told and not agreed to. `syncAllowed()` is the first question every
+ * request path in this app asks (`ownerApi.ts`, `useCloud`), so nothing is sent until the dialog has
+ * been answered on this browser — and, since the build is open to everyone (GATE_MODE=open), not then
+ * either unless the gate says this browser is signed in.
  *
- * **The words are the ones m3's page showed, verbatim** — tsunagi-m3 `lib/preview-notice-copy.ts`,
- * `NOTICE_COPY` and `NOTICE_APPS['smg2-preview']` — except the build's name, ワークス版 / WORKS since
- * the operator's decision of 2026-09-25 (a name, not a change to what is sent, so the key below
- * stayed `v1`); the button, which continues rather than opens; and the two lines on error records:
- * m3's said "each read and write" and "after each operation", and this build cannot write, so they
- * say what it does — a record after each read and whenever something fails (page.tsx). They
- * describe what `buildPayload` (sync.ts) and `diagnosticPayload` (diagnostics.ts) put in a request,
- * plus the user agent the API records beside each row; the privacy policy's `#preview` section on
- * m3 lists the same things at length. A change to either payload is a change to this text and to
- * that list, and a new key below.
+ * **The notice's words** began as m3's page (2026-09-24). Since the build opened (operator,
+ * 2026-12-02) they start from the privacy policy's `#preview`: open to everyone, nothing sent while
+ * not signed in, the AI features with a sign-in and MOROMI. The family's sentences are
+ * `acwCopy.ts`; what is below is this app's. The lists describe what `buildPayload` (sync.ts) and
+ * `diagnosticPayload` (diagnostics.ts) put in a request, plus the user agent the API records beside
+ * each row; the policy lists the same things at length. A change to either payload is a change to
+ * this text and to that list, and a new key below.
  *
- * **Confirmed once per browser.** The acknowledgement is a localStorage key with its version in its
- * name: a change to what the preview sends is a new key (`v2`), and everyone is asked again. A key
- * that is missing — or storage that refuses to be read — means not confirmed, and the notice shows.
- * A key that cannot be WRITTEN still lets the owner through for this page's life; they are asked
- * again next time.
+ * **Confirmed once per browser, under a versioned key.** `v2` since the build opened: everyone reads
+ * the new text once. A key that is missing — or storage that refuses to be read — means not
+ * confirmed. A key that cannot be WRITTEN still lets the reader through for this page's life.
+ *
+ * **The disclaimer's answer is kept only when asked to.** 今後表示しない, ticked, keeps it under its own
+ * versioned key; unticked, it holds for this page and the dialog comes back next time (operator,
+ * 2026-10-28, for every tool of the family). The notice's confirmation is kept either way.
  *
  * **Production never sees it.** Everything here starts from `isPreviewBuild()`, so a build with no
  * `app-variant` draws no dialog, reads no key and — as before — sends nothing.
@@ -34,16 +32,72 @@
 
 import { useSyncExternalStore } from 'react';
 
+import { ACW_COPY } from './acwCopy';
 import type { Lang } from './i18n';
 import { isPreviewBuild } from './owner-sync';
 
 /** Where the confirmation is kept. The version is in the name, so a new notice is a new key. */
-export const NOTICE_KEY = 'preview-notice:v1';
+export const NOTICE_KEY = 'preview-notice:v2';
 
-/** The dialog's title: the app as the preview names itself — the gate's page, the branded manifest. */
-export const NOTICE_TITLE = 'E46M3SMG2 /// MAPPING — WORKS';
+/** Where the disclaimer's answer is kept, when 今後表示しない was ticked. A changed text is a new key. */
+export const DISCLAIMER_KEY = 'disclaimer:v1';
+
+/** The notice's heading: the app as the preview names itself — the gate's page, the branded manifest. */
+export const NOTICE_TITLE = 'E46M3SMG2 /// MAPPING — ACW';
+
+/** This app's AI features, by name, for the family's sentences (acwCopy.ts). */
+export const AI_FEATURES: Record<Lang, string> = { ja: 'SYNC、記録の送信', en: 'SYNC and the records' };
+
+export interface DisclaimerText {
+    title: string;
+    intro: string;
+    /** Each line in parts, the ones to set bold marked. */
+    lines: readonly (readonly (string | { b: string })[])[];
+    agreeNote: string;
+    dontShow: string;
+    /** The one way on. Named by `agreeNote`, so it is in the reader's language. */
+    agree: string;
+}
+
+export const DISCLAIMER: Record<Lang, DisclaimerText> = {
+    ja: {
+        title: '免責事項',
+        intro: '本ソフトウェア（以下「本ツール」）は、BMW E46 M3 の SMG II 変速機 ECU の較正を読み出し、解読し、編集してファイルに書き出す実験的なツールです。ご利用の前に、以下すべてにご同意ください。',
+        lines: [
+            ['本ツールは ECU に書き込みません。書き出したファイルを別の道具で ECU に書き込むと、変速機・駆動系・車両その他に', { b: '重大な損傷' }, 'を与える可能性があります。すべて', { b: '自己責任' }, 'でご利用ください。'],
+            ['本ツールは', { b: '現状有姿・無保証' }, 'で提供されます。作者および貢献者は、本ツールの使用または使用不能に起因するいかなる損害についても', { b: '一切責任を負いません' }, '。'],
+            ['チューニングは競技・オフロード等、', { b: '法令で認められた用途' }, 'に限られます。公道走行・排出ガス・保安基準その他の', { b: '法令適合は利用者の責任' }, 'です。'],
+            ['読み出したままのファイルを、必ず', { b: 'バックアップ' }, 'として保管してください。'],
+            ['読み出しは、イグニッション ON・エンジン停止で、', { b: 'バッテリー電圧と通信が安定した環境' }, 'で行ってください。'],
+        ],
+        agreeNote: '「同意して続ける」を押した場合、上記に同意したものとみなします。',
+        dontShow: '今後表示しない',
+        agree: '同意して続ける',
+    },
+    en: {
+        title: 'DISCLAIMER',
+        intro: 'This software (the "Tool") is an experimental utility for reading, decoding and editing the calibration of the BMW E46 M3’s SMG II transmission ECU, and saving it to a file. Before using it, you must agree to all of the following.',
+        lines: [
+            ['The Tool does not write to the ECU. Putting a file it saved into an ECU with another tool may cause ', { b: 'serious damage' }, ' to the transmission, drivetrain, vehicle, and beyond. Use it entirely ', { b: 'at your own risk' }, '.'],
+            ['This Tool is provided ', { b: 'as-is, without warranty' }, '. The author and contributors accept ', { b: 'no liability whatsoever' }, ' for any damage arising from its use or inability to be used.'],
+            ['Tuning is limited to ', { b: 'legally permitted uses' }, ' such as competition and off-road. ', { b: 'Legal compliance' }, ' for public-road use, emissions, and safety standards is the user’s responsibility.'],
+            ['Always keep the file exactly as it was read as a ', { b: 'backup' }, '.'],
+            ['Read with the ignition on and the engine stopped, with ', { b: 'stable battery voltage and a stable connection' }, '.'],
+        ],
+        agreeNote: 'Clicking “Agree & Continue” is taken as your acceptance of the above.',
+        dontShow: 'Don’t show again',
+        agree: 'Agree & Continue',
+    },
+};
 
 export interface PreviewNoticeText {
+    /** Open to everyone; nothing sent while not signed in. */
+    open: string;
+    /** What works without a sign-in, and what one adds — the XDFs and BMW's files are for owners only. */
+    limits: string;
+    /** Who the AI features are for. */
+    ai: string;
+    /** Leads the list: what goes while signed in, and why. */
     lead: string;
     sessionsTitle: string;
     /** What one saved session holds. */
@@ -62,13 +116,14 @@ export interface PreviewNoticeText {
     deleteBody: string;
     /** The link to the privacy policy's preview section. */
     policy: string;
-    /** The one way on. */
-    confirm: string;
 }
 
 export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
     ja: {
-        lead: 'このワークス版は、保存した記録を別の端末でも開けるよう、また不具合を調べられるよう、次のものを運営者のサーバーへ送ります。',
+        open: ACW_COPY.ja.open,
+        limits: 'サインインしていないときにできるのは、車からの読み出しとファイルへの書き出しまでです。XDF での解読・編集と、STOCK との比較は、サインインすると使えます。',
+        ai: ACW_COPY.ja.ai(AI_FEATURES.ja),
+        lead: ACW_COPY.ja.sentWhenSignedIn,
         sessionsTitle: '保存したセッション',
         sessions: 'SMG II ECU から読み出したイメージ、ZB 番号、製造者データ、編集した値、読み出しの記録',
         sessionsWhen: 'SYNC を押して保存したときに送ります。',
@@ -84,10 +139,12 @@ export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
         deleteBody:
             '保存したセッションとエラーの記録は、アプリの中でいつでも削除できます。まとめて削除したいときは、Discord からご連絡ください。',
         policy: '詳しくはプライバシーポリシー',
-        confirm: '確認して続ける',
     },
     en: {
-        lead: 'So that what you save opens on your other devices, and so that faults can be investigated, this WORKS build sends the following to our server.',
+        open: ACW_COPY.en.open,
+        limits: 'Without a sign-in it reads from the car and saves to a file. Decoding and editing with the XDF, and comparing with STOCK, are there once you sign in.',
+        ai: ACW_COPY.en.ai(AI_FEATURES.en),
+        lead: ACW_COPY.en.sentWhenSignedIn,
         sessionsTitle: 'Sessions you save',
         sessions: 'the image read from the SMG II ECU, the ZB number, the manufacturer data, your edits and the read log',
         sessionsWhen: 'Sent when you press SYNC to save one.',
@@ -102,11 +159,10 @@ export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
         deleteTitle: 'Deleting it',
         deleteBody: 'You can delete saved sessions and error records in the app at any time. To have everything deleted at once, contact us on Discord.',
         policy: 'Privacy policy, in full',
-        confirm: 'Confirm and continue',
     },
 };
 
-/** Confirmed on this page although storage would not keep it. */
+/** Answered on this page — all there is when storage would not keep it, or was not asked to. */
 let confirmedHere = false;
 const listeners = new Set<() => void>();
 
@@ -120,35 +176,51 @@ export function noticeConfirmed(): boolean {
     }
 }
 
-/** 確認して続ける. Kept when storage allows; either way it holds until the page goes. */
-export function confirmNotice(): void {
-    confirmedHere = true;
+/** Whether the disclaimer has been agreed to: on this page, or kept by 今後表示しない. */
+export function disclaimerAgreed(): boolean {
+    if (confirmedHere) return true;
     try {
-        localStorage.setItem(NOTICE_KEY, new Date().toISOString());
+        return localStorage.getItem(DISCLAIMER_KEY) !== null;
     } catch {
-        // Private mode, or a full quota: confirmed for this page, asked again on the next.
+        return false;
+    }
+}
+
+/**
+ * 同意して続ける. The notice's confirmation is kept when storage allows, the disclaimer's only when
+ * 今後表示しない is ticked; either way both hold until the page goes.
+ */
+export function confirmNotice(dontShowAgain = false): void {
+    confirmedHere = true;
+    const now = new Date().toISOString();
+    try {
+        localStorage.setItem(NOTICE_KEY, now);
+        if (dontShowAgain) localStorage.setItem(DISCLAIMER_KEY, now);
+    } catch {
+        // Private mode, or a full quota: answered for this page, asked again on the next.
     }
     listeners.forEach(listener => listener());
 }
 
-/** The notice stands in front of the app: a preview build, not yet confirmed on this browser. */
+/** The dialog stands in front of the app: an ACW build, not yet answered — signed in or not. */
 export function noticeRequired(): boolean {
-    return isPreviewBuild() && !noticeConfirmed();
+    return isPreviewBuild() && !(noticeConfirmed() && disclaimerAgreed());
 }
 
 /**
- * Whether this page may make SYNC's requests at all — a session, a record, the outbox, the lists,
- * the gate's status. A preview build whose owner has confirmed the notice; nothing else.
+ * Whether this page may ask the gate anything at all, let alone send: a preview build whose reader
+ * has answered the dialog. The gate's own answer comes after this one (`ownerApi.ts`).
  */
 export function syncAllowed(): boolean {
-    return isPreviewBuild() && noticeConfirmed();
+    return isPreviewBuild() && !noticeRequired();
 }
 
 function subscribe(listener: () => void): () => void {
     listeners.add(listener);
-    // Confirmed in another tab of this browser: this tab's dialog goes too, rather than asking twice.
+    // Answered in another tab of this browser, for good: this tab's dialog goes too, rather than
+    // asking twice.
     const onStorage = (event: StorageEvent) => {
-        if (event.key === NOTICE_KEY || event.key === null) listener();
+        if (event.key === NOTICE_KEY || event.key === DISCLAIMER_KEY || event.key === null) listener();
     };
     window.addEventListener('storage', onStorage);
     return () => {

@@ -85,7 +85,9 @@ for (const file of files.sort()) {
     const ext = dot === -1 ? '' : rel.slice(dot);
     if (!PRECACHE_EXTENSIONS.has(ext)) continue;
     if (SKIP_PATTERNS.some(p => p.test(rel))) continue;
-    precache.push({ key: rel, fetch: fetchPathOf(rel) });
+    // The XDFs are for signed-in owners (functions/_middleware.ts): for everyone else the build has to
+    // install without them.
+    precache.push({ key: rel, fetch: fetchPathOf(rel), ...(rel.startsWith('/xdf/') ? { optional: true } : {}) });
     hash.update(rel).update(readFileSync(file));
 }
 

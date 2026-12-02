@@ -22,8 +22,8 @@ export function privacyUrl(lang: Lang): string {
 export const PROJECT_REPO_URL = 'https://github.com/mushitaro/e46m3smg2-mapping';
 
 /**
- * MESH — where the work continues and who carries it. Linked once, from the CREDITS colophon
- * (tsunagi-m-chrome §4). A plain link in a new tab; nothing is prefetched.
+ * MESH — where the work continues and who carries it. Linked from the CREDITS colophon
+ * (tsunagi-m-chrome §4), and from the one line about MOROMI beside the sign-in (CloudPanel). A plain link in a new tab; nothing is prefetched.
  */
 const MESH: Record<Lang, string> = {
     ja: 'https://m3.tsunagi.app/mesh',

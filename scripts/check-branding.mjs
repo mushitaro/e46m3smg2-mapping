@@ -2,7 +2,7 @@
 /**
  * Reads an export back, and fails when it would not pass for what it claims to be.
  *
- *   node scripts/check-branding.mjs <out-dir> <variant>    a branded build (preview, called WORKS)
+ *   node scripts/check-branding.mjs <out-dir> <variant>    a branded build (preview, called ACW)
  *   node scripts/check-branding.mjs <out-dir> --production
  *
  * brand-preview.mjs WRITES the branding; this reads what landed, from the bytes, the way a phone

@@ -1,10 +1,13 @@
 'use client';
 
 import React from 'react';
-import { CloudOff, FileInput, RefreshCw, Trash2 } from 'lucide-react';
+import { CloudOff, ExternalLink, FileInput, LogIn, RefreshCw, Trash2 } from 'lucide-react';
 
+import { ACW_COPY } from '@/lib/acwCopy';
 import { C } from '@/lib/chrome';
 import { useLang } from '@/lib/i18n';
+import { meshUrl } from '@/lib/links';
+import { AI_FEATURES } from '@/lib/previewNotice';
 import type { CloudApi } from '@/hooks/useCloud';
 import type { CloudSession } from '@/lib/sync';
 import type { CloudDiagnostic } from '@/lib/diagnostics';
@@ -20,10 +23,11 @@ import { DataList, DataRow, EmptyState, MicroLabel, Pill, Section, TextButton, h
  *   who signed in on a borrowed phone can see whose account is receiving the car's data.
  * - **What is saved?** Sessions (the image, how it was read, the edits), and the diagnostic
  *   records the app files on its own after every read and every failure.
- * - **Can I still reach it?** When the preview session has lapsed, it says so, and points to SIGN IN
- *   at the top of the screen. That is the one way in (`tsunagi-m-ux` §11): it is on every width, it
- *   knows when the device's clock is out and nothing should be pressed (lib/signIn.ts), and a
- *   second SIGN IN here would be the same act twice on one screen.
+ * - **What does it take?** The build is open to everyone, and SYNC and the records are for those
+ *   signed in. Not signed in, this says so, with the one line about MOROMI and the link to MESH —
+ *   the only place in the app that has either (PLAN §2.1) — and SIGN IN. On a device that was signed
+ *   in before, SIGN IN is in the header instead, beside the news that it lapsed (`onSignIn` is null
+ *   here then): two on one screen would be the same act twice (`tsunagi-m-ux` §11).
  *
  * RESTORE puts a saved session back into SESSIONS on this device, edits included. DELETE removes
  * the cloud copy only; the copy on this device, if there is one, is untouched — the confirmation
@@ -34,6 +38,8 @@ export function CloudPanel({
     cloud,
     busyId,
     canRestore,
+    canSignIn,
+    onSignIn,
     onRestore,
     onDeleteSession,
     onDeleteDiagnostic,
@@ -43,18 +49,50 @@ export function CloudPanel({
     busyId: string | null;
     /** False while the link is busy: restoring replaces the image in hand. */
     canRestore: boolean;
+    /** Leaving the page for m3 would lose nothing now. */
+    canSignIn: boolean;
+    /** SIGN IN from here; null while the header offers it. */
+    onSignIn: (() => void) | null;
     onRestore: (row: CloudSession) => void;
     onDeleteSession: (row: CloudSession) => void;
     onDeleteDiagnostic: (row: CloudDiagnostic) => void;
 }) {
-    const { t } = useLang();
-    const expired = cloud.gate === 'expired';
+    const { t, lang } = useLang();
+    const features = AI_FEATURES[lang];
+    const acw = ACW_COPY[lang];
+
+    if (cloud.gate === 'expired') {
+        return (
+            <Section title={C.cloud} note={cloud.before ? acw.lapsed(features) : acw.signInToUse(features)}>
+                <div className="max-w-[70ch] space-y-2 text-[11px] leading-relaxed text-slate-500">
+                    <p>
+                        {acw.work(features)}{' '}
+                        <a
+                            href={meshUrl(lang)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="-my-2 inline-flex items-center gap-1 whitespace-nowrap py-2 text-blue-400 underline underline-offset-2 transition-colors hover:text-blue-300"
+                        >
+                            {acw.mesh}
+                            <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                        </a>
+                    </p>
+                    {onSignIn && (canSignIn ? (
+                        <p className="flex flex-wrap items-center gap-x-3">
+                            <TextButton className="-my-3 py-3" Icon={LogIn} onClick={onSignIn}>{C.bSignIn}</TextButton>
+                            <span>{t.signInHow}</span>
+                        </p>
+                    ) : <p>{t.signInWait}</p>)}
+                </div>
+            </Section>
+        );
+    }
 
     return (
         <Section
             title={C.cloud}
             count={cloud.sessions?.length}
-            note={expired ? t.cloudExpired : t.cloudNote(cloud.account)}
+            note={t.cloudNote(cloud.account)}
             actions={
                 <TextButton
                     Icon={RefreshCw}
@@ -67,7 +105,7 @@ export function CloudPanel({
             }
         >
             {cloud.sessions === null ? (
-                <EmptyState Icon={CloudOff} label={C.cloud} hint={expired ? undefined : t.cloudUnavailable} />
+                <EmptyState Icon={CloudOff} label={C.cloud} hint={t.cloudUnavailable} />
             ) : cloud.sessions.length === 0 ? (
                 <EmptyState Icon={CloudOff} label={C.cloud} hint={t.cloudEmpty} />
             ) : (

@@ -3,8 +3,8 @@
  * The build, in one place, with the build id computed at the only moment it can be.
  *
  *   node scripts/build.mjs                      production identity (no app-variant, no SYNC)
- *   node scripts/build.mjs --variant preview    the owners' build, called WORKS (app-variant
- *                                               "preview", app-label "WORKS", dev icons)
+ *   node scripts/build.mjs --variant preview    the owners' build, called ACW (app-variant
+ *                                               "preview", app-label "ACW", dev icons)
  *
  * The flag names what the build IS. What it is called is not an argument: brand-preview looks it
  * up in `scripts/brand-label.mjs`. Anything else on the command line is refused before the

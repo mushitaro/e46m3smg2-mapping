@@ -59,7 +59,7 @@ export const CREDITS_COPY: Record<
         meshTail: 'に。',
         supportersLead: 'このツールを支えてくださっている方々',
         supportersOthers: 'ほか、名前を出さずに支えてくださっている方々',
-        supportersAsOf: (date) => `${date} 時点・MILE の多い順`,
+        supportersAsOf: (date) => `${date} 時点`,
     },
     en: {
         title: 'CREDITS',
@@ -89,6 +89,6 @@ export const CREDITS_COPY: Record<
         meshTail: '.',
         supportersLead: 'Carried by',
         supportersOthers: '…and others who chose not to be named',
-        supportersAsOf: (date) => `As of ${date}, most MILE first`,
+        supportersAsOf: (date) => `As of ${date}`,
     },
 };

@@ -2,9 +2,9 @@
 
 E46 M3 の SMG II（DS2 `0x32`）を読み、マップを書くツール。
 Next.js 16 / React 19 / Tailwind v4、`output: 'export'`。dev は 5047（`wrangler pages dev` は 5048）。
-製品版（`npm run build`）はブラウザだけで動き、どこにも送らない。オーナー向けプレビュー版
-（`npm run build:preview`、Pages プロジェクト `e46m3smg2-mapping-preview`）には
-Pages Functions（`functions/`）、オリジン全体を覆うオーナーゲート（`functions/_middleware.ts`）、
+製品版（`npm run build`）はブラウザだけで動き、どこにも送らない。ACW 版（AGENTS Co-WORKS。
+`npm run build:preview`、Pages プロジェクト `e46m3smg2-mapping-preview`）は誰でも使え、
+Pages Functions（`functions/`）、ゲート（`functions/_middleware.ts`。`GATE_MODE=open` で開いている）、
 D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
 
 ## 参照するスキル
@@ -32,10 +32,12 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
   `npm run gate:verify` で一致を確かめる。
 - `/api/*` のクエリはすべてオーナーで絞る（`owner = ?`）。オーナーはゲートが渡したもの
   （`ownerOf(context.data)`）だけから取り、リクエストの中身からは取らない。
-- プレビュー版が送るのは、初回の告知で「確認して続ける」が押されたあとだけ。送る経路
-  （`sync.ts`・`diagnostics.ts`・`useCloud`、そして新しく足す経路）は、要求を作る前に
-  `syncAllowed()`（`src/lib/previewNotice.ts`）を確かめる。送る中身を変えたら、告知の文面と
+- ACW 版が送るのは、初回の画面に答えたあとで、サインインしているときだけ。`/api/*` を呼ぶのは
+  `ownerApi()`（`src/lib/ownerApi.ts`）だけで、`syncAllowed()` とゲートの `active` を確かめてから要求を作る。
+  新しく足す経路もこれを通す（`previewNotice.test.ts` が見る）。送る中身を変えたら、お知らせの文面と
   プライバシーポリシーの `#preview` を一緒に直し、キーの版を上げる。
+- MOROMI の案内は STARTUP › CLOUD（サインインの所）の一行だけ。ほかの所に置かない。
+- `/factory/*` と `/xdf/*` は、ゲートが開いていても持ち主にだけ出す（`functions/_middleware.ts` の `OWNER_ONLY`）。
 - デプロイは `npm run deploy` だけ。`wrangler pages deploy` を直接叩かない。
 - `public/factory/`（BMW の工場較正）と `public/xdf/`（第三者の XDF）は手元にだけ置くファイルで、
   git に入れない（`.gitignore` 済み、`npm run check:public-tree` とデプロイの砦が検査する）。

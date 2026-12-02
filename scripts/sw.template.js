@@ -9,7 +9,8 @@
  * So the network wins whenever it answers WITH THE APP, and the cache is the fallback.
  *
  * **The origin is gated.** Every request passes the owner gate (`functions/_middleware.ts`) before
- * it reaches a file. That changes what "the network answered" means, and three rules follow:
+ * it reaches a file — open to everyone (GATE_MODE=open), or closed, when it answers for the app. That
+ * changes what "the network answered" means, and three rules follow:
  *
  * - `/_gate/*` and `/api/*` never touch the cache, in either direction, and are let through before
  *   anything else here runs. A cached `/_gate/status` would say "signed in" forever; a cached 201
@@ -46,10 +47,11 @@ const SOURCE_ID = '__SOURCE_ID__';
 const CACHE_NAME = `e46m3smg2-map-${BUILD_ID}`;
 
 /**
- * `{ key, fetch }` pairs. `key` is where the file is kept; `fetch` is where to get it. They differ
+ * `{ key, fetch, optional? }`. `key` is where the file is kept; `fetch` is where to get it. They differ
  * for pages: Pages answers `/index.html` and `/link-check.html` with a 308 to the extensionless
  * path, and a redirected response is not stored as the page — so the page is fetched at `/` and
- * `/link-check` and kept under its file name.
+ * `/link-check` and kept under its file name. `optional` is a file the gate gives to signed-in owners
+ * only (the XDFs): the build installs without it, keeping the copy this device already had.
  */
 const PRECACHE = __PRECACHE__;
 
@@ -97,13 +99,19 @@ self.addEventListener('install', event => {
         const arrived = await Promise.all(PRECACHE.map(async entry => {
             const response = await fetch(entry.fetch, { cache: 'no-store', credentials: 'same-origin' });
             if (!isTheApp(response, entry.key)) {
+                // Not signed in. A copy from when this device was is carried into the new build, so
+                // an owner whose sign-in lapsed still opens it offline with the definitions.
+                if (entry.optional && response.status === 401) {
+                    const kept = await caches.match(entry.key, { ignoreVary: true });
+                    return kept ? [entry.key, kept] : null;
+                }
                 throw new Error(`precache refused ${entry.fetch}: ${response.status} ${response.type} `
                     + `${response.headers.get('content-type') ?? ''}`);
             }
             return [entry.key, response];
         }));
         const cache = await caches.open(CACHE_NAME);
-        await Promise.all(arrived.map(([key, response]) => cache.put(key, response)));
+        await Promise.all(arrived.filter(Boolean).map(([key, response]) => cache.put(key, response)));
     })());
 });
 

@@ -59,26 +59,36 @@ Android は USB デバイスの許可を**訪問ごと**に求めます。CONNEC
 
 ---
 
-## SYNC と D1（ワークス版だけ）
+## SYNC と D1（ACW 版だけ）
 
-製品版（`app-variant` が空）は**同期の要求を1本も出しません**。ワークス版（`app-variant` が `preview`）も、
-**初回の告知が確認されるまでは出しません**。`sync.ts`・`diagnostics.ts`・`useCloud` は要求を作る前に
-`syncAllowed()`（`src/lib/previewNotice.ts`）を確かめて、偽なら戻ります。
-真になるのは、`src/lib/owner-sync.ts`（tsunagi-m3 `tools/owner-gate/client` の複製。
-`gate:verify` が一致を確かめる）の `isPreviewBuild()` が真で、かつこのブラウザで告知が確認済みのときだけです。
+製品版（`app-variant` が空）は**同期の要求を1本も出しません**。ACW 版（`app-variant` が `preview`）は
+誰でも開けて、**サインインしていなければ何も送りません**。`/api/*` を呼ぶ所は `src/lib/ownerApi.ts` の
+`ownerApi()` の一つだけで、要求を作る前に二つを確かめます（`previewNotice.test.ts` が、ほかに呼ぶ所が無いことを見ます）。
 
-### 初回の告知
+1. `syncAllowed()`（`src/lib/previewNotice.ts`）。`src/lib/owner-sync.ts`（tsunagi-m3 `tools/owner-gate/client`
+   の複製。`gate:verify` が一致を確かめる）の `isPreviewBuild()` が真で、初回の画面に答えてあること
+2. `/_gate/status` が `active`。`expired`（切れた・サインインしたことが無い）でも `unknown`（オフライン・m3 が
+   答えない）でも、要求は出ません。違いは画面の言葉だけです
 
-ワークス版は初めて開いたときに、送るもの（保存したセッションとエラーの記録）、いつ送るか、使いみち、
-保存先と見られる人、削除の方法をダイアログで示します（`src/components/PreviewNoticeDialog.tsx`）。
-× も背景のタップも Escape も無く、出口は「確認して続ける」だけで、その間は後ろの `<main>` が `inert` です。
+サインインしていないあいだ、ハブに SYNC は出ず（RE-READ になる）、SEND も出ません。STARTUP › CLOUD が
+「サインインすると使えます」と言い、MOROMI の一行と MESH へのリンク、SIGN IN があります。MOROMI の話があるのは
+ここだけです。この端末で前にサインインしたことがあれば、切れたことを RELOAD の隣でも言い、SIGN IN はそちらに一つだけ出ます。
 
-- 確認は `localStorage` の `preview-notice:v1`（確認した時刻）。無い・読めないなら告知を出します。
-  書けないときはそのページの間だけ通し、次に開いたときにもう一度出します
-- 確認の前に生まれた診断レコードは送らずに outbox（`smg2-outbox`）に置き、確認後の最初の flush で送ります。
-  この端末でアカウントが一度も確かめられていなければ宛先が分からないので、送らずに捨てます（outbox の規則）
-- 送る中身を変えたら、告知の文面（`previewNotice.ts`）とプライバシーポリシーの `#preview` を一緒に直し、
-  キーの版を上げます（`v2`）。全員にもう一度示すためです
+### 初回の画面（免責とお知らせ）
+
+ACW 版は初めて開いたときに、サインインの有無にかかわらず、免責事項と、誰が使えるか、サインインしているあいだ
+送るもの（保存したセッションとエラーの記録）、いつ送るか、使いみち、保存先と見られる人、削除の方法を
+一枚のダイアログで示します（`src/components/PreviewNoticeDialog.tsx`。家族の形、tsunagi-m-ux §6）。
+× も背景のタップも Escape も無く、出口は「同意して続ける」だけで、その間は後ろの `<main>` が `inert` です。
+
+- お知らせの確認は `localStorage` の `preview-notice:v2`（確認した時刻。ゲートを開いた 2026-12 から v2）。
+  免責の同意は「今後表示しない」を付けたときだけ `disclaimer:v1` に残り、付けなければ次に開いたときにまた出ます。
+  書けないときはそのページの間だけ通します
+- 送れなかった診断レコードは、この端末でアカウントが確かめられたことがあるときだけ outbox（`smg2-outbox`）に
+  置き、同じアカウントでサインインし直したときに送ります。一度もサインインしていない端末では残しません。
+  サインインの前のことを、後から送らないためです
+- 送る中身を変えたら、お知らせの文面（`previewNotice.ts`）とプライバシーポリシーの `#preview` を一緒に直し、
+  キーの版を上げます。全員にもう一度示すためです。家族に共通の文は `src/lib/acwCopy.ts` にあります
 
 ### 誰の行か
 
@@ -171,19 +181,19 @@ npx wrangler d1 execute smg2-tuner-runs --remote --command "SELECT sha256, owner
 ## 配信
 
 ```
-https://e46m3smg2-mapping-preview.pages.dev   （ワークス版。オリジン全体がゲートの内側）
+https://e46m3smg2-mapping-preview.pages.dev   （ACW 版。誰でも開ける。`/factory/*` と `/xdf/*` は持ち主だけ）
 ```
 
 ```bash
 npm run deploy -- --check   # 関門とビルドだけ。何も上げない
-npm run deploy              # 関門 → ワークス版のビルド → wrangler pages deploy out --branch main
+npm run deploy              # 関門 → ACW 版のビルド → wrangler pages deploy out --branch main
 ```
 
 `scripts/deploy.mjs` は次のどれかで拒否します（冒頭のコメントに理由）:
 `wrangler.jsonc` の name がプレビューのプロジェクトでない / `functions/_middleware.ts` が無いか
 `gate:verify` が落ちる / `check-public-tree` が落ちる / 作業ツリーが汚れている（追跡外の CLAUDE.md と
 `.claude/` は除く）/ HEAD が `origin/main` と違う（リモートが無ければ「先に push」）/
-ビルドの `app-variant` が preview でない・名前が `W SMG2 MAP` / `app-label` が `WORKS` でない・
+ビルドの `app-variant` が preview でない・名前が `A SMG2 MAP` / `app-label` が `ACW` でない・
 `sync-token` meta がある・手元の `.0DA` と `.xdf` が `out/` に無い /
 `out/sw.js` の `SOURCE_ID` が今のソースのハッシュと違う。
 
@@ -265,7 +275,7 @@ footer 44  ナビゲーション。インジケータは上辺
 - **書込・読出系のコントロールをメニューやペインの裏に置かない。** READ と SHARE（今の SYNC）を
   「CONTROL」ペインの裏に隠していたため、スマホでは「読むボタンも送るボタンも無い」状態でした。
   hub は両ペインの外・footer の上に出し、**全幅で常時表示**にしました
-- **SYNC は hub の面**です（ワークス版だけ。製品版では READ の後は RE-READ）。CONNECT → PROBE → READ → SYNC が主系列で、
+- **SYNC は hub の面**です（ACW 版でサインインしているときだけ。製品版では READ の後は RE-READ）。CONNECT → PROBE → READ → SYNC が主系列で、
   hub は「次にやる1つ」の単一キュー。パネルに置くと探しに行く物になります
 - **`title` は配達手段ではない。** hover が無いので、`title` にしか無い文章は電話では存在しません。
   MapGrid の raw 値は hover 依存だったので、タップで読める readout に変えました
@@ -284,10 +294,10 @@ footer 44  ナビゲーション。インジケータは上辺
 抽出とは**別テーブル**です。抽出はイメージが要るので、**イメージを生まなかった実行**
 — 接続拒否、プローブ不一致、205テレグラム中140で死んだ読み出し — が端末から出られませんでした。
 
-- **自動で送ります（ワークス版）。** 読み取りが終わるたび、接続・PROBE・読み取りが失敗するたびに1件。
+- **サインインしていれば、自動で送ります（ACW 版）。** 読み取りが終わるたび、接続・PROBE・読み取りが失敗するたびに1件。
   ガレージでエンジンを止めて SEND を押す人はいないし、失敗は起きたその時に取らないと残らないため。
   止めた（STOP）読み取りは記録しません — 止めたのは判断で、故障ではない
-- **黙って、失敗しない。** 送れないとき（オフライン・401・5xx）は IndexedDB の outbox（`smg2-outbox`、
+- **黙って、失敗しない。** 送れないとき（サインインが切れた・オフライン・401・5xx）は IndexedDB の outbox（`smg2-outbox`、
   直近 20 件）に置き、次に送れたときに送ります。記録の失敗が操作の失敗になることはありません
 - SEND も残っています。成功・失敗の両方で送れ、送れたか・保管したかを言います。workspace の有無に依存しません
 - STARTUP › CLOUD の RECORDS に自分の記録の一覧が出て、削除できます

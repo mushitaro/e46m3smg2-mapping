@@ -15,7 +15,7 @@
  * because production is local-only and says so).
  *
  * What the build is CALLED is a second meta, `app-label`, written beside it from
- * `scripts/brand-label.mjs` — the preview is called WORKS (operator, 2026-09-25). It only names the
+ * `scripts/brand-label.mjs` — the preview is called ACW (operator, 2026-09-25). It only names the
  * build in the header's badge: nothing compares it, and neither meta is derived from the other.
  */
 
@@ -31,7 +31,7 @@ export function usePreviewBuild(): boolean {
 
 const readLabel = (): string => document.querySelector('meta[name="app-label"]')?.getAttribute('content') ?? '';
 
-/** WORKS | STAGING | '' (production). Display only — brand-preview writes it from scripts/brand-label.mjs. */
+/** ACW | STAGING | '' (production). Display only — brand-preview writes it from scripts/brand-label.mjs. */
 export function useBuildLabel(): string {
     return useSyncExternalStore(never, readLabel, () => '');
 }
