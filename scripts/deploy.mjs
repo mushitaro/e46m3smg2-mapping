@@ -10,8 +10,9 @@
  * 1. **wrangler.jsonc names a project other than the preview.** The D1 binding (`RUNS_DB`) only
  *    applies when the config's name is the project being deployed, and silently does not
  *    otherwise. So the name is read from there and never passed in: the two cannot disagree.
- * 2. **No gate.** `functions/_middleware.ts` missing, or `gate:verify` failing. Without it this
- *    origin serves the app, the API and BMW's factory calibrations to anyone.
+ * 2. **No gate.** `functions/_middleware.ts` missing, or `gate:verify` failing. Without it nobody
+ *    has an owner, and this origin serves BMW's factory calibrations to anyone. Open or closed is
+ *    `GATE_MODE` in wrangler.jsonc, which this says out loud and leaves alone.
  * 3. **check-public-tree fails.** What is served has to be buildable from the public repository.
  * 4. **The working tree has changes** (untracked CLAUDE.md and .claude/ aside). A build from
  *    uncommitted files serves source nobody can read. Nor may anything ignored sit under public/
@@ -23,7 +24,7 @@
  *    has to be pushed first.
  * 6. **The build is not the preview, or not this source.** It must say app-variant "preview"
  *    (`check-branding.mjs` has already read the manifest and icons back), be called what the
- *    operator named it — "W SMG2 MAP" on the home screen and app-label "WORKS" for the header
+ *    operator named it — "A SMG2 MAP" on the home screen and app-label "ACW" for the header
  *    badge, pinned here as literals so that an edit to `brand-label.mjs` cannot rename the owners'
  *    build unnoticed — carry no `sync-token` meta — that token is retired and must never ship
  *    again — and hold the local BMW and MS4X files the app needs (THIRD-PARTY-NOTICES.md). And
@@ -54,8 +55,8 @@ const PUBLIC_BRANCH = 'main';
 const REPO = 'mushitaro/e46m3smg2-mapping';
 const OUT = join(ROOT, 'out');
 /** What the owners' build is called (operator, 2026-09-25): the home screen, and the header badge. */
-const SHORT_NAME = 'W SMG2 MAP';
-const LABEL = 'WORKS';
+const SHORT_NAME = 'A SMG2 MAP';
+const LABEL = 'ACW';
 /** Fetched from the app's own origin and not in git: the STOCK reference and the definitions. */
 const REQUIRED_LOCAL = [
     'factory/Y7843256.0DA', 'factory/Y7843257.0DA', 'factory/Y7843258.0DA', 'factory/Y7843259.0DA',
@@ -101,7 +102,8 @@ ok(`project ${name}`);
 // 2. the gate
 if (!existsSync(join(ROOT, 'functions', '_middleware.ts'))) refuse('functions/_middleware.ts is missing: nothing would be gated.');
 if (!run('npm', ['run', '--silent', 'gate:verify'])) refuse('gate:verify failed.');
-ok('owner gate');
+const gateOpen = /"GATE_MODE"\s*:\s*"open"/.test(config);
+ok(`owner gate, ${gateOpen ? 'open to everyone (GATE_MODE=open)' : 'closed'}`);
 
 // 3. the public tree
 if (!run('node', ['scripts/check-public-tree.mjs'])) refuse('check-public-tree failed.');
@@ -187,6 +189,6 @@ if (!run('npx', ['wrangler', 'pages', 'deploy', 'out',
     refuse('wrangler pages deploy failed.');
 }
 console.log(`\n[deploy] Deployed source ${actual} (${head.slice(0, 7)}) to https://${PROJECT}.pages.dev`);
-console.log('[deploy] Read it back before saying so: "/" 302s to m3 without a session; with one, the build id, '
-    + `app-variant preview and app-label ${LABEL} in the page and "${SHORT_NAME}" in the manifest; `
-    + '/api/extractions 401 without a session.');
+console.log(`[deploy] Read it back before saying so: "/" ${gateOpen ? 'answers 200' : '302s to m3'} without a session; `
+    + `with one, the build id, app-variant preview and app-label ${LABEL} in the page and "${SHORT_NAME}" in the manifest; `
+    + '/api/extractions, /factory/Y7843259.0DA and the XDFs 401 without a session.');

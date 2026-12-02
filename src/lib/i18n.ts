@@ -75,6 +75,8 @@ export interface Catalog {
     practiceNote: string;
     noChecksumNote: string;
     logNote: string;
+    /** The same, not signed in: COPY only. */
+    logNoteSignedOut: string;
     lastFailure: (kind: string, message: string) => string;
     coverageNote: string;
     /** The route sentence. Lives here rather than in the transport package because it is prose,
@@ -191,13 +193,17 @@ export interface Catalog {
     // SYNC and CLOUD — the preview build only
     /** Hub notice after a read, on a build with no SYNC: what the next act is. */
     noticeExport: string;
+    /** The XDFs are not ours to hand to everyone; without a sign-in the image is kept, not decoded. */
+    definitionSignIn: string;
     syncExpired: string;
     syncTooLarge: string;
     syncOffline: string;
     syncFailed: (why: string) => string;
     diagQueued: string;
     cloudNote: (account: string | null) => string;
-    cloudExpired: string;
+    /** How SIGN IN goes, beside it — and when it is offered, when it is not. */
+    signInHow: string;
+    signInWait: string;
     cloudEmpty: string;
     cloudUnavailable: string;
     cloudRecordsNote: (pending: number) => string;
@@ -270,6 +276,9 @@ const EN: Catalog = {
     logNote:
         'Sends the session log and the telegram trace. Works with no image loaded — a read that ' +
         'failed is exactly what this is for.',
+    logNoteSignedOut:
+        'COPY puts the session log and the telegram trace on the clipboard. Nothing is sent; sign in ' +
+        'to send records.',
     lastFailure: (kind, message) => `Last failure (${kind}): ${message}`,
     coverageNote: 'What the MS4X definition accounts for inside the calibration window.',
     routeSerial: 'Desktop: Web Serial. Pick the K+DCAN cable’s COM port when the chooser opens.',
@@ -389,20 +398,21 @@ const EN: Catalog = {
         + 'dump is still the program area, which is what the disassembly needs.',
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
+    definitionSignIn:
+        'Read and kept on this device; EXPORT saves it to a file. Decoding and editing use an XDF this '
+        + 'tool may not redistribute, so they work once you sign in.',
     syncExpired:
-        'The WORKS sign-in has lapsed. The session is safe on this device — SIGN IN is at the top '
-        + 'of the screen, once the cable is disconnected.',
+        'Sign in to use SYNC. Nothing was sent, and the session is safe on this device — SIGN IN is '
+        + 'offered once the cable is disconnected.',
     syncTooLarge: 'Too large to save: one row holds at most 1.9 MB. EXPORT the .bin instead.',
     syncOffline: 'No network. The session is safe on this device; SYNC again when online.',
     syncFailed: why => `Not saved (${why}). The session is safe on this device.`,
     diagQueued: 'Could not send now. It is kept, and goes with the next record that does.',
     cloudNote: account => (account
         ? `Saved to account ${account}. Only that account can see these.`
-        : 'Saved to your WORKS account. Only you can see these.'),
-    cloudExpired:
-        'The WORKS sign-in has lapsed. Everything on this device is still here. SIGN IN, at the top '
-        + 'of the screen, goes through m3 and comes back to this page; it is offered while the cable '
-        + 'is disconnected.',
+        : 'Saved to your account. Only you can see these.'),
+    signInHow: 'SIGN IN goes through m3 and comes back to this page.',
+    signInWait: 'SIGN IN is offered while online and the cable is disconnected.',
     cloudEmpty: 'Nothing saved yet. SYNC on the hub saves the session in hand.',
     cloudUnavailable: 'The list could not be read — offline, or the server did not answer.',
     cloudRecordsNote: pending => 'Filed automatically after every read and every failure, so a '
@@ -417,19 +427,19 @@ const EN: Catalog = {
     restoreCorrupt: 'The cloud copy does not hash to its own SHA-256, so it was not restored.',
     restoreFailed: 'The cloud copy could not be read. Nothing on this device changed.',
     reauthUnsaved:
-        'Signing in again leaves this page for m3 and comes back. Your edits are kept on this '
+        'Signing in leaves this page for m3 and comes back. Your edits are kept on this '
         + 'device. Go now?',
     lapsedNotice: ['Signed out.', ' Updates can’t arrive.'],
     lapsedHint:
-        'The WORKS sign-in has lapsed, so no new build can reach this device until you sign in '
+        'The ACW sign-in has lapsed, so no new build can reach this device until you sign in '
         + 'again. SIGN IN goes through m3 and comes back to this page; it is offered while the cable '
         + 'is disconnected.',
     clockNotice: ['Device clock is out.', ' Retrying once it’s right.'],
     clockHint:
-        'The WORKS sign-in has lapsed, and this device’s clock is out: signed in now, it would lapse '
+        'The ACW sign-in has lapsed, and this device’s clock is out: signed in now, it would lapse '
         + 'again the moment the clock is put right. Once the clock is right this tries again by '
         + 'itself — there is nothing to press.',
-    privacyHint: 'Privacy policy — what this WORKS build sends, and why',
+    privacyHint: 'Privacy policy — what this ACW build sends, and why',
 };
 
 const JA: Catalog = {
@@ -480,6 +490,9 @@ const JA: Catalog = {
     logNote:
         'セッションログとテレグラムトレースを送ります。イメージが無くても送れます — ' +
         '失敗した読み取りこそ、この機能の目的です。',
+    logNoteSignedOut:
+        'COPY で、セッションログとテレグラムトレースをクリップボードにコピーできます。何も送信しません。' +
+        '記録の送信は、サインインすると使えます。',
     lastFailure: (kind, message) => `直近の失敗 (${kind}): ${message}`,
     coverageNote: 'MS4X の定義が較正窓のうちどれだけを説明しているか。',
     routeSerial: 'デスクトップ: Web Serial。選択画面が出たら K+DCAN ケーブルの COM ポートを選んでください。',
@@ -597,19 +610,21 @@ const JA: Catalog = {
         + '途中で切れたダンプでもプログラム領域は入っており、逆アセンブルに必要なのはそこです。',
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
+    definitionSignIn:
+        '読み出したものはこの端末に残り、EXPORT でファイルに書き出せます。解読と編集に使う XDF は'
+        + '再配布できないため、サインインすると使えます。',
     syncExpired:
-        'ワークス版のログインの期限が切れました。セッションはこの端末に残っています。'
-        + 'ケーブルを外すと、画面上部に SIGN IN が出ます。',
+        'SYNC は、サインインすると使えます。何も送信していません。セッションはこの端末に残っています。'
+        + 'ケーブルを外している間、SIGN IN が出ます。',
     syncTooLarge: '大きすぎて保存できません（1 行 1.9 MB まで）。EXPORT で .bin を書き出してください。',
     syncOffline: 'ネットワークがありません。セッションはこの端末に残っています。オンラインで SYNC してください。',
     syncFailed: why => `保存できませんでした（${why}）。セッションはこの端末に残っています。`,
     diagQueued: '今は送れませんでした。保管しておき、次に送れたときに一緒に送ります。',
     cloudNote: account => (account
         ? `保存先 アカウント ${account}。このアカウントからだけ見えます。`
-        : '保存先はワークス版のあなたのアカウントです。あなたからだけ見えます。'),
-    cloudExpired:
-        'ワークス版のログインの期限が切れました。この端末のデータはすべて残っています。'
-        + '画面上部の SIGN IN は m3 を経由してこのページに戻ります。ケーブルを外している間に表示されます。',
+        : '保存先はあなたのアカウントです。あなたからだけ見えます。'),
+    signInHow: 'SIGN IN は m3 を経由してこのページに戻ります。',
+    signInWait: 'SIGN IN は、オンラインで、ケーブルを外している間に出ます。',
     cloudEmpty: 'まだ保存したものはありません。ハブの SYNC で、今のセッションを保存できます。',
     cloudUnavailable: '一覧を読めませんでした。オフラインか、サーバが応答していません。',
     cloudRecordsNote: pending => '読み取りのたび、失敗のたびに自動で記録します。'
@@ -622,16 +637,16 @@ const JA: Catalog = {
         + (skipped ? `このイメージと合わない ${skipped} セルは含めていません。` : ''),
     restoreCorrupt: 'クラウドの控えが自分の SHA-256 と一致しないため、復元しませんでした。',
     restoreFailed: 'クラウドの控えを読めませんでした。この端末では何も変わっていません。',
-    reauthUnsaved: 'ログインし直すと、m3 を経由してこのページに戻ります。編集はこの端末に残ります。進みますか？',
-    lapsedNotice: ['ログインが切れ、', '更新が届きません。'],
+    reauthUnsaved: 'サインインは、m3 を経由してこのページに戻ります。編集はこの端末に残ります。進みますか？',
+    lapsedNotice: ['サインインが切れ、', '更新が届きません。'],
     lapsedHint:
-        'ワークス版のログインが切れています。ログインし直すまで、新しい版はこの端末に届きません。'
+        'ACW 版のサインインが切れています。サインインし直すまで、新しい版はこの端末に届きません。'
         + 'SIGN IN は m3 を経由してこのページに戻ります。ケーブルを外している間に表示されます。',
     clockNotice: ['端末の時計がずれています。', '合えば自動でやり直します。'],
     clockHint:
-        'ワークス版のログインが切れています。この端末の時計がずれているため、今ログインし直すと、'
+        'ACW 版のサインインが切れています。この端末の時計がずれているため、今サインインし直すと、'
         + '時計が直ったときにまた切れてしまいます。時計が合えば自動でやり直すので、押すものはありません。',
-    privacyHint: 'プライバシーポリシー — このワークス版が送るものと、その理由',
+    privacyHint: 'プライバシーポリシー — この ACW 版が送るものと、その理由',
 };
 
 const STRINGS: Record<Lang, Catalog> = { ja: JA, en: EN };

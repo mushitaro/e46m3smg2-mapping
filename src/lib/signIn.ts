@@ -1,5 +1,5 @@
 /**
- * What the WORKS build does when the gate has stopped letting this device in: go through it again
+ * What the ACW build does when the gate has stopped letting this device in: go through it again
  * by itself, or say so on screen.
  *
  * **Why the page has to do anything.** The service worker answers a page load from its cache
@@ -25,7 +25,7 @@
  * at the head unit gives — must not become a loop that takes the screen away again and again. The
  * second time inside the window it is the notice and SIGN IN, which a person presses.
  *
- * Production has no gate and never gets here: `usePwa` only asks on the WORKS build, so `lapse` is
+ * Production has no gate and never gets here: `usePwa` only asks on the ACW build, so `lapse` is
  * always null there.
  */
 

@@ -3,6 +3,12 @@
   "name": "e46m3smg2-mapping-preview",
   "compatibility_date": "2026-08-01",
   "pages_build_output_dir": "out",
+  "vars": {
+    // The owner gate lets everyone through; whoever m3 confirms gets an owner (functions/_owner-gate/
+    // gate.ts, "Closed and open"). Only this exact word opens it: take the line away and the next
+    // deployment is closed, as it was before 2026-12.
+    "GATE_MODE": "open"
+  },
   "d1_databases": [
     {
       // The binding name the Pages Functions see. Kept explicit rather than taking wrangler's

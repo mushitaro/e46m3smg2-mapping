@@ -1,5 +1,5 @@
 /**
- * What the WORKS build does about a lapsed sign-in: go through the gate by itself only when nothing
+ * What the ACW build does about a lapsed sign-in: go through the gate by itself only when nothing
  * would be lost and the clock is right, and never twice in ten minutes from one tab.
  */
 

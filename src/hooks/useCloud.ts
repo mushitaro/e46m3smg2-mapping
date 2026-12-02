@@ -9,6 +9,10 @@
  * asks `syncAllowed()` itself as well: the status request and the outbox flush that follows it are
  * the first things this page would send, and they must not run ahead of the confirmation.
  *
+ * **`expired` is not signed in** — lapsed, or never. The build is open to everyone (GATE_MODE=open),
+ * so for most readers it is simply how it is, and everything that is not SYNC works. `before` says
+ * which of the two it is on this device. Nothing but the status is ever asked then.
+ *
  * `unknown` (offline, m3 down, anything unexpected) is not `expired`. The page offers SIGN IN only
  * on `expired`: sending an owner to m3 because the garage has no signal would turn "no network"
  * into an error page.
@@ -20,11 +24,14 @@ import {
     deleteCloudDiagnostic, flushDiagnostics, listCloudDiagnostics, pendingDiagnostics, type CloudDiagnostic,
 } from '@/lib/diagnostics';
 import { gateStatus, type GateState } from '@/lib/owner-sync';
+import { signedInBefore } from '@/lib/ownerApi';
 import { syncAllowed } from '@/lib/previewNotice';
 import { deleteCloudSession, listCloudSessions, type CloudSession } from '@/lib/sync';
 
 export interface CloudState {
     readonly gate: GateState;
+    /** An account was once confirmed on this device: `expired` means lapsed, not never. */
+    readonly before: boolean;
     /** The account the gate resolved, as m3 labels it (`#XXXX`). */
     readonly account: string | null;
     /** Null until read, and when it could not be read. */
@@ -37,7 +44,7 @@ export interface CloudState {
 
 export interface CloudApi extends CloudState {
     refresh(): Promise<void>;
-    /** A request just came back 401: say so now, rather than at the next poll. */
+    /** Not signed in, as a request just found out: say so now, rather than at the next poll. */
     markExpired(): void;
     deleteSession(id: string): Promise<boolean>;
     deleteDiagnostic(id: string): Promise<boolean>;
@@ -45,7 +52,7 @@ export interface CloudApi extends CloudState {
 
 export function useCloud(enabled: boolean): CloudApi {
     const [state, setState] = useState<CloudState>({
-        gate: 'unknown', account: null, sessions: null, diagnostics: null, pending: 0, loading: false,
+        gate: 'unknown', before: false, account: null, sessions: null, diagnostics: null, pending: 0, loading: false,
     });
     const running = useRef(false);
 
@@ -57,7 +64,7 @@ export function useCloud(enabled: boolean): CloudApi {
             const status = await gateStatus();
             if (status.state !== 'active') {
                 const pending = await pendingDiagnostics();
-                setState(s => ({ ...s, gate: status.state, pending, loading: false }));
+                setState(s => ({ ...s, gate: status.state, before: signedInBefore(), pending, loading: false }));
                 return;
             }
             // A good session is the moment to send what waited for one.
@@ -68,6 +75,7 @@ export function useCloud(enabled: boolean): CloudApi {
             const expired = sessions.expired || diagnostics.expired;
             setState({
                 gate: expired ? 'expired' : 'active',
+                before: signedInBefore(),
                 account: status.label,
                 sessions: sessions.rows,
                 diagnostics: diagnostics.rows,
@@ -87,7 +95,7 @@ export function useCloud(enabled: boolean): CloudApi {
         return () => window.removeEventListener('online', onOnline);
     }, [enabled, refresh]);
 
-    const markExpired = useCallback(() => setState(s => ({ ...s, gate: 'expired' })), []);
+    const markExpired = useCallback(() => setState(s => ({ ...s, gate: 'expired', before: signedInBefore() })), []);
 
     const deleteSession = useCallback(async (id: string) => {
         const r = await deleteCloudSession(id);

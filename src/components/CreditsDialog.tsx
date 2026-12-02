@@ -15,9 +15,8 @@ import { APP_VERSION, BUILD_ID } from '@/lib/version';
  *
  * Named sources, not a thank-you (tsunagi-m-chrome §4): each entry says what the work was and what
  * in this app rests on it, taken from THIRD-PARTY-NOTICES.md §2. Then the build, for the person
- * about to write to the author. Then the colophon, last and dim: where the work continues (MESH,
- * linked from here and nowhere else) and the people who carry it — those who bought MILE for this
- * tool on MESH and agreed to be named, most MILE first, names only. That list is written into the
+ * about to write to the author. Then the colophon, last and dim: where the work continues (MESH)
+ * and the people who carry it — the names m3 gives for this tool's line, names only. That list is written into the
  * page at build time (scripts/inject-supporters.mjs), so reading it is no request: the README's
  * "production sends nothing anywhere" stays true.
  *

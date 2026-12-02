@@ -1,9 +1,9 @@
 /**
- * The first-run notice, and what it holds back.
+ * The first-run dialog — the disclaimer and the notice — and what it holds back.
  *
  * The operator's decision of 2026-09-24 moved "what this preview sends, and why" from a page on m3
- * into the app. What makes it more than a dialog is that nothing is sent before the owner confirms
- * it — and that production, which sends nothing at all, shows nothing new. Both are pinned here
+ * into the app; since the build opened (2026-12-02) the disclaimer stands with it, in front of
+ * everyone. What makes it more than a dialog is that nothing is sent before it is answered — and that production, which sends nothing at all, shows nothing new. Both are pinned here
  * against the real send paths: this app's sync code and the canonical outbox behind it, with
  * `fetch` and IndexedDB replaced by recorders.
  */
@@ -65,11 +65,11 @@ function refusingStorage() {
  * The device's clock, which the status call carries as `t` (the gate extends the session only with
  * it), is recorded as `t=<clock>`: that it is sent is pinned, what it reads is not.
  */
-function network() {
+function network(state: 'active' | 'expired' = 'active') {
     const requests: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
         requests.push(`${init?.method ?? 'GET'} ${input.replace(/([?&]t=)\d+/, '$1<clock>')}`);
-        const body = input.split('?')[0] === '/_gate/status' ? { state: 'active', account_label: '#TEST' } : { id: 'row' };
+        const body = input.split('?')[0] === '/_gate/status' ? (state === 'active' ? { state, account_label: '#TEST' } : { state }) : { id: 'row' };
         return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
     return requests;
@@ -136,24 +136,43 @@ describe('the preview notice', () => {
         page('preview');
         const kept = storage();
         const notice = await import('./previewNotice');
-        expect(notice.NOTICE_KEY).toBe('preview-notice:v1');
+        expect(notice.NOTICE_KEY).toBe('preview-notice:v2');
         expect(notice.noticeRequired()).toBe(true);
         expect(notice.syncAllowed()).toBe(false);
 
         notice.confirmNotice();
-        expect(kept.setItem).toHaveBeenCalledWith('preview-notice:v1', expect.any(String));
+        expect(kept.setItem).toHaveBeenCalledWith('preview-notice:v2', expect.any(String));
         expect(notice.noticeRequired()).toBe(false);
         expect(notice.syncAllowed()).toBe(true);
     });
 
-    it('is not asked again while the key is there — and is, for any other version of it', async () => {
+    it('is not asked again while both keys are there — and is, for any other version of either', async () => {
         page('preview');
-        storage({ 'preview-notice:v1': '2026-09-24T00:00:00.000Z' });
+        storage({ 'preview-notice:v2': '2026-12-02T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
         expect((await import('./previewNotice')).noticeRequired()).toBe(false);
 
+        // Confirmed before the build opened: the new text has not been read.
         vi.resetModules();
-        storage({ 'preview-notice:v0': '2026-09-01T00:00:00.000Z' });
+        storage({ 'preview-notice:v1': '2026-09-24T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
         expect((await import('./previewNotice')).noticeRequired()).toBe(true);
+    });
+
+    it('keeps the disclaimer only when asked to, so without the box it comes back next time', async () => {
+        page('preview');
+        const kept = storage();
+        let notice = await import('./previewNotice');
+        notice.confirmNotice();
+        expect(notice.noticeRequired()).toBe(false);
+        expect(kept.getItem('disclaimer:v1')).toBeNull();
+
+        vi.resetModules();
+        notice = await import('./previewNotice');
+        expect(notice.noticeRequired()).toBe(true);
+        expect(notice.syncAllowed()).toBe(false);
+        notice.confirmNotice(true);
+
+        vi.resetModules();
+        expect((await import('./previewNotice')).noticeRequired()).toBe(false);
     });
 
     it('shows when storage cannot be read, and a confirmation still lets the owner through for the page', async () => {
@@ -239,13 +258,17 @@ describe('nothing is sent before the owner confirms', () => {
         notice.confirmNotice();
         expect((await sync.saveExtraction(SESSION)).ok).toBe(true);
         expect(await diagnostics.flushDiagnostics()).toBe(1);
-        expect(requests).toEqual(['POST /api/extractions', 'GET /_gate/status?t=<clock>', 'POST /api/diagnostics']);
+        // The gate is asked before each one: `ownerApi`, the outbox, `ownerApi`.
+        expect(requests).toEqual([
+            'GET /_gate/status?t=<clock>', 'POST /api/extractions',
+            'GET /_gate/status?t=<clock>', 'GET /_gate/status?t=<clock>', 'POST /api/diagnostics',
+        ]);
         expect(idb.rows('smg2-outbox')).toHaveLength(0);
     });
 
     it('never sends a record filed before any account was confirmed on this device', async () => {
-        // A fresh device: the gate has never answered here, so a record filed before the notice
-        // carries no account, and the canonical outbox drops it rather than guess whose it is.
+        // A fresh device: no account was ever confirmed here, so there is nobody the record could
+        // later go to, and it is not kept (`keep` in diagnostics.ts).
         page('preview');
         storage();
         const requests = network();
@@ -254,6 +277,7 @@ describe('nothing is sent before the owner confirms', () => {
         const diagnostics = await import('./diagnostics');
 
         await diagnostics.recordDiagnostic(FAILED_READ);
+        expect(idb.rows('smg2-outbox')).toHaveLength(0);
         notice.confirmNotice();
         expect(await diagnostics.flushDiagnostics()).toBe(0);
         expect(requests).toEqual(['GET /_gate/status?t=<clock>']);
@@ -261,10 +285,145 @@ describe('nothing is sent before the owner confirms', () => {
     });
 });
 
+describe('nothing is sent without a sign-in', () => {
+    /** Everything the page calls, in the order a run through PRACTICE reaches it. */
+    async function everything() {
+        const sync = await import('./sync');
+        const diagnostics = await import('./diagnostics');
+        return {
+            list: await sync.listCloudSessions(),
+            records: await diagnostics.listCloudDiagnostics(),
+            recorded: await diagnostics.recordDiagnostic(FAILED_READ),
+            saved: await sync.saveExtraction(SESSION),
+            sent: await diagnostics.sendDiagnostic(FAILED_READ),
+            flushed: await diagnostics.flushDiagnostics(),
+            fetched: await sync.fetchCloudSession('session-1'),
+            deleted: await sync.deleteCloudSession('session-1'),
+            deletedRecord: await diagnostics.deleteCloudDiagnostic('record-1'),
+        };
+    }
+
+    it('makes no /api/ request at all, asks only the gate, and says that a sign-in is what it takes', async () => {
+        page('preview');
+        storage();
+        const requests = network('expired');
+        const idb = indexedDb();
+        (await import('./previewNotice')).confirmNotice();
+
+        const r = await everything();
+        expect(requests.filter(q => !/^GET \/_gate\/status/.test(q))).toEqual([]);
+        expect(requests.length).toBeGreaterThan(0);
+        expect(r.saved).toMatchObject({ ok: false, expired: true, uploadedBytes: 0 });
+        expect(r.sent).toMatchObject({ ok: false, expired: true, queued: false, uploadedBytes: 0 });
+        expect(r.list).toEqual({ rows: null, expired: true });
+        // Nobody ever signed in here: nothing is left waiting for whoever signs in first.
+        expect(idb.rows('smg2-outbox')).toHaveLength(0);
+    });
+
+    it('keeps a lapsed owner’s records for them, still sending nothing', async () => {
+        page('preview');
+        storage({ 'owner-sync:account': '#TEST' });
+        const requests = network('expired');
+        const idb = indexedDb();
+        (await import('./previewNotice')).confirmNotice();
+
+        const r = await everything();
+        expect(requests.filter(q => q.includes('/api/'))).toEqual([]);
+        expect(r.sent).toMatchObject({ ok: false, queued: true });
+        expect(idb.rows('smg2-outbox').map(row => row.account)).toEqual(['#TEST', '#TEST']);
+    });
+
+    it('signed in, the same run sends', async () => {
+        page('preview');
+        storage({ 'owner-sync:account': '#TEST' });
+        const requests = network('active');
+        indexedDb();
+        (await import('./previewNotice')).confirmNotice();
+
+        const r = await everything();
+        expect(r.saved.ok).toBe(true);
+        expect(r.sent.ok).toBe(true);
+        expect(requests.filter(q => q.startsWith('POST /api/')).length).toBeGreaterThanOrEqual(3);
+    });
+
+    it('has one way out: only ownerApi.ts calls the API, and everything else goes through it', async () => {
+        const { readdirSync } = await import('node:fs');
+        const src = join(__dirname, '..');
+        const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+            .filter(f => /\.tsx?$/.test(f) && !/\.test\./.test(f))
+            .map(f => ({ name: f.replaceAll('\\', '/'), text: readFileSync(join(src, f), 'utf8') }));
+        const importsApi = files.filter(f => /import\s*\{[^}]*\bapi\b[^}]*\}\s*from\s*'[^']*owner-sync'/.test(f.text));
+        expect(importsApi.map(f => f.name)).toEqual(['lib/ownerApi.ts']);
+        // A path to the API written in code is either handed to ownerApi or it is a second way out.
+        for (const f of files.filter(x => x.name !== 'lib/owner-sync.ts')) {
+            for (const line of f.text.split('\n')) {
+                if (/^\s*(\*|\/\/|\/\*)/.test(line) || !/['"`]\/api\//.test(line)) continue;
+                expect(line, f.name).toMatch(/\bownerApi(<[^(]*>)?\(/);
+            }
+        }
+    });
+
+    it('is deployed open, and the first-run dialog does not depend on a sign-in', () => {
+        const config = readFileSync(join(__dirname, '..', '..', 'wrangler.jsonc'), 'utf8');
+        expect(config).toMatch(/"GATE_MODE"\s*:\s*"open"/);
+        const notice = readFileSync(join(__dirname, 'previewNotice.ts'), 'utf8');
+        expect(notice).not.toMatch(/gateStatus/);
+    });
+});
+
+describe('the gate, as this app builds it', () => {
+    /** One request through every handler in functions/_middleware.ts; the last `next` is the file. */
+    async function through(path: string, env: Record<string, string>) {
+        // A variable path: the functions have their own tsconfig, and are not this project's to check.
+        const module = '../../functions/_middleware';
+        const { onRequest } = await import(/* @vite-ignore */ module) as { onRequest: ((ctx: unknown) => Promise<Response>)[] };
+        vi.stubGlobal('caches', { default: { match: async () => undefined, put: async () => {} } });
+        const request = new Request(`http://localhost:5048${path}`);
+        const data: Record<string, unknown> = {};
+        const run = (i: number): Promise<Response> => (i === onRequest.length
+            ? Promise.resolve(new Response('the file', { status: 200 }))
+            : onRequest[i]({
+                request, data, env: { M3_CLIENT_SECRET: 'x'.repeat(40), ...env },
+                next: () => run(i + 1), waitUntil: () => {}, params: {}, functionPath: '',
+            }));
+        return (await run(0)).status;
+    }
+    const OPEN = { GATE_MODE: 'open' };
+    const OWNER = { GATE_DEV_ACCOUNT: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+
+    it('opens the app to everyone, and only with the setting', async () => {
+        expect(await through('/', OPEN)).toBe(200);
+        expect(await through('/sw.js', OPEN)).toBe(200);
+        expect(await through('/sw.js', {})).toBe(401);
+    });
+
+    it('gives the files that are not ours to a signed-in owner only, open or not', async () => {
+        for (const path of ['/factory/Y7843259.0DA', '/FACTORY/Y7843259.0DA', '//factory/Y7843259.0DA', '/%66actory/Y7843259.0DA',
+            '/xdf/Siemens_SMG_II_510_24K.xdf']) {
+            expect(await through(path, OPEN), path).toBe(401);
+            expect(await through(path, { ...OPEN, ...OWNER }), path).toBe(200);
+        }
+    });
+});
+
+describe('the one line about MOROMI', () => {
+    it('is in the CLOUD section, with the link to MESH, and nowhere else on screen', async () => {
+        const { readdirSync } = await import('node:fs');
+        const src = join(__dirname, '..');
+        const users = readdirSync(src, { recursive: true, encoding: 'utf8' })
+            .filter(f => /\.tsx$/.test(f) && /\bacw\.work\(|\.work\(/.test(readFileSync(join(src, f), 'utf8')))
+            .map(f => f.replaceAll('\\', '/'));
+        expect(users).toEqual(['components/CloudPanel.tsx']);
+        // Prose that names it: the notice (who the AI features are for) and this line. Not i18n.
+        expect(readFileSync(join(__dirname, 'i18n.ts'), 'utf8')).not.toMatch(/MOROMI/);
+    });
+});
+
 describe('the dialog', () => {
     it('says all of it, with one way on and the policy in a new tab', async () => {
         const { PreviewNoticeDialog } = await import('@/components/PreviewNoticeDialog');
-        const { NOTICE_TITLE, PREVIEW_NOTICE } = await import('./previewNotice');
+        const { DISCLAIMER, NOTICE_TITLE, PREVIEW_NOTICE } = await import('./previewNotice');
+        const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
         // Rendered as the prerender would, which is English (i18n's server snapshot).
         const html = renderToStaticMarkup(createElement(PreviewNoticeDialog, { onConfirm: () => {} }));
 
@@ -272,12 +431,21 @@ describe('the dialog', () => {
         expect(html).toContain('aria-modal="true"');
         expect(html).toContain(NOTICE_TITLE);
         for (const line of Object.values(PREVIEW_NOTICE.en)) expect(html).toContain(line);
+        expect(html).toContain(DISCLAIMER.en.title);
+        expect(html).toContain(escaped(DISCLAIMER.en.intro));
+        for (const parts of DISCLAIMER.en.lines) {
+            for (const part of parts) expect(html).toContain(typeof part === 'string' ? part : part.b);
+        }
+        // "The above" is the five lines: the notice is under the agree note, never over it.
+        expect(html.indexOf(escaped(DISCLAIMER.en.agreeNote))).toBeGreaterThan(0);
+        expect(html.indexOf(PREVIEW_NOTICE.en.open)).toBeGreaterThan(html.indexOf(escaped(DISCLAIMER.en.agreeNote)));
+        expect(html).toContain(DISCLAIMER.en.dontShow);
 
         // The one way on, and nothing else: nothing closes it, and there is no language switch —
         // the browser decides (tsunagi-m-ux §13).
         const buttons = html.match(/<button\b[^>]*>.*?<\/button>/g) ?? [];
         expect(buttons).toHaveLength(1);
-        expect(buttons[0]).toContain(PREVIEW_NOTICE.en.confirm);
+        expect(buttons[0]).toContain(escaped(DISCLAIMER.en.agree));
         expect(html).toMatch(
             /<a href="https:\/\/m3\.tsunagi\.app\/en\/privacy-policy#preview" target="_blank" rel="noopener noreferrer"/);
     });

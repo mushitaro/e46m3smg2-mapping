@@ -13,8 +13,9 @@
  *
  * **Preview only, and only once the owner has said so.** Production is local-only and its privacy
  * text says so. On the preview, what is sent is said first, in the first-run notice, and nothing
- * goes before the owner confirms it: every function here that makes a request returns without one
- * unless `syncAllowed()` (`previewNotice.ts`) — a preview build, notice confirmed.
+ * goes before the owner confirms it. Every request goes through `ownerApi()` (`ownerApi.ts`), which
+ * makes none unless the build is the preview, the notice is confirmed, and the gate says this
+ * browser is signed in: the build is open to everyone, and not signed in means nothing is sent.
  *
  * **Practice rows are marked at the source.** A simulated read produces plausible bytes; a row that
  * does not say so is indistinguishable from a real dump once the session is closed. The flag rides
@@ -23,8 +24,8 @@
 
 import type { Workspace } from './workspace';
 import { changedCells } from './edits';
-import { api, gunzipB64 } from './owner-sync';
-import { syncAllowed } from './previewNotice';
+import { gunzipB64 } from './owner-sync';
+import { ownerApi } from './ownerApi';
 import { APP_VERSION, BUILD_ID } from './version';
 
 /** Which build wrote a row: the hand-bumped version and the source hash the page runs. */
@@ -61,11 +62,11 @@ export interface SyncResult {
     id: string;
     /** Bytes actually sent, so a slow upload on a phone can be reported as a size and not a mood. */
     uploadedBytes: number;
-    /** 401: the preview session lapsed. The work is still here; signing in again is offered. */
+    /** Not signed in, so nothing was sent — or a 401. The work is still here; signing in is offered. */
     expired?: boolean;
     /** 413: more than a row can hold. */
     tooLarge?: boolean;
-    /** No request reached the server — offline, not a preview build, or the notice not confirmed. */
+    /** No request reached the server — not signed in, offline, not a preview build, or the notice not confirmed. */
     notSent?: boolean;
     error?: string;
 }
@@ -192,11 +193,15 @@ export async function buildPayload(
 
 /** Save (or save again) a session's cloud copy. Never throws; says why when it did not work. */
 export async function saveExtraction(payload: SyncPayload): Promise<SyncResult> {
-    // There is no queue for sessions: before the notice is confirmed a SYNC is simply not made —
-    // and it cannot be pressed then, because the notice is in front of the hub.
-    if (!syncAllowed()) return { ok: false, id: payload.id, uploadedBytes: 0, notSent: true };
     const bytes = JSON.stringify(payload).length;
-    const result = await api<{ id?: string; error?: string }>('/api/extractions', { method: 'POST', body: payload });
+    const result = await ownerApi<{ id?: string; error?: string }>('/api/extractions', { method: 'POST', body: payload });
+    // There is no queue for sessions: a SYNC the gate did not let out is simply not made.
+    if (result.refused) {
+        return {
+            ok: false, id: payload.id, uploadedBytes: 0, notSent: true, expired: result.expired,
+            error: result.refused === 'unknown' ? 'offline' : result.refused,
+        };
+    }
     if (result.ok) return { ok: true, id: result.data?.id ?? payload.id, uploadedBytes: bytes };
     return {
         ok: false,
@@ -247,20 +252,17 @@ export interface CloudList<T> {
 
 /** The owner's saved sessions, newest first, practice ones included and marked. */
 export async function listCloudSessions(): Promise<CloudList<CloudSession>> {
-    if (!syncAllowed()) return { rows: null, expired: false };
-    const r = await api<{ extractions?: CloudSession[] }>('/api/extractions?practice=1&limit=100');
+    const r = await ownerApi<{ extractions?: CloudSession[] }>('/api/extractions?practice=1&limit=100');
     return { rows: r.ok ? r.data?.extractions ?? [] : null, expired: r.expired };
 }
 
 export async function fetchCloudSession(id: string): Promise<{ row: CloudSessionFull | null; expired: boolean }> {
-    if (!syncAllowed()) return { row: null, expired: false };
-    const r = await api<{ extraction?: CloudSessionFull }>(`/api/extractions/${encodeURIComponent(id)}`);
+    const r = await ownerApi<{ extraction?: CloudSessionFull }>(`/api/extractions/${encodeURIComponent(id)}`);
     return { row: r.ok ? r.data?.extraction ?? null : null, expired: r.expired };
 }
 
 export async function deleteCloudSession(id: string): Promise<{ ok: boolean; expired: boolean }> {
-    if (!syncAllowed()) return { ok: false, expired: false };
-    const r = await api(`/api/extractions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const r = await ownerApi(`/api/extractions/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return { ok: r.ok, expired: r.expired };
 }
 

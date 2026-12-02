@@ -62,6 +62,9 @@ export function describeUnknownLength(byteLength: number): string {
         `put every address somewhere it was not meant to point.`;
 }
 
+/** The XDFs are served to signed-in owners only (functions/_middleware.ts): 401 is "sign in", not a fault. */
+export class DefinitionNeedsSignIn extends Error {}
+
 const cache = new Map<DefinitionVariant, Promise<LoadedDefinition>>();
 
 export function loadDefinition(variant: DefinitionVariant): Promise<LoadedDefinition> {
@@ -71,6 +74,7 @@ export function loadDefinition(variant: DefinitionVariant): Promise<LoadedDefini
     const file = FILES[variant];
     const promise = fetch(file)
         .then(async response => {
+            if (response.status === 401) throw new DefinitionNeedsSignIn(`${file}: HTTP 401`);
             if (!response.ok) throw new Error(`${file} could not be loaded (HTTP ${response.status})`);
             const source = await response.text();
             // The overlay is applied HERE, once, so nothing downstream can read the uncorrected
@@ -99,5 +103,7 @@ export function loadDefinition(variant: DefinitionVariant): Promise<LoadedDefini
         });
 
     cache.set(variant, promise);
+    // A failure is not an answer to keep: signed in, or back online, the next image asks again.
+    promise.catch(() => cache.delete(variant));
     return promise;
 }

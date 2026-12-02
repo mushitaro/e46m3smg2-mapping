@@ -18,16 +18,19 @@
  * **Preview only.** Production makes no request here at all; its records stay on screen, where
  * COPY still works.
  *
- * **Not before the notice.** On the preview, nothing goes until the owner has confirmed the
- * first-run notice (`syncAllowed()`, `previewNotice.ts`). A record filed before that goes where a
- * record that could not be sent already goes — the outbox, stamped with the account this device
- * last confirmed — and nothing is flushed, so it leaves with the first flush after the owner
- * confirms, or not at all if no account was ever confirmed here.
+ * **Not before the notice, and not without a sign-in.** Every request goes through `ownerApi()`
+ * (`ownerApi.ts`): no request unless the first-run notice is confirmed and the gate says this
+ * browser is signed in. A record that could not go waits in the outbox only on a device where an
+ * account was once confirmed — it is stamped with that account and leaves when the same one signs in
+ * again. On a device nobody ever signed in on, it is not kept for sending at all: the build is open to
+ * everyone, and what happened before a sign-in is never sent after one (the privacy policy says so).
+ * COPY still works, signed in or not.
  */
 
 import { formatTrace, type TraceSnapshot } from '@tsunagi/ds2-transport';
 
-import { api, isPreviewBuild, outbox } from './owner-sync';
+import { isPreviewBuild, outbox } from './owner-sync';
+import { ownerApi, signedInBefore } from './ownerApi';
 import { syncAllowed } from './previewNotice';
 import { APP_BUILD, gzipToBase64 } from './sync';
 import { APP_VERSION, BUILD_ID } from './version';
@@ -60,6 +63,8 @@ export interface DiagnosticResult {
     readonly uploadedBytes: number;
     /** It did not go now, and waits in the outbox for the next send that does. */
     readonly queued?: boolean;
+    /** Not signed in, so nothing was sent — or a 401. */
+    readonly expired?: boolean;
     readonly error?: string;
 }
 
@@ -159,15 +164,22 @@ const OUTBOX = outbox('smg2-outbox');
 type Sent = 'sent' | 'retry' | 'drop';
 
 /**
- * One attempt. `retry` is what an outbox is for: no network, a lapsed session (401), a server that
- * did not answer (5xx). `drop` is a record the server will never take (400, 409, 413) — keeping it
+ * One attempt. `retry` is what an outbox is for: not signed in (nothing was sent), no network, a
+ * lapsed session (401), a server that did not answer (5xx). `drop` is a record the server will never take (400, 409, 413) — keeping it
  * would block every record behind it.
  */
-async function post(payload: DiagnosticPayload): Promise<{ sent: Sent; status: number }> {
-    const r = await api('/api/diagnostics', { method: 'POST', body: payload });
-    if (r.ok) return { sent: 'sent', status: r.status };
-    if (r.status === 0 || r.status === 401 || r.status >= 500) return { sent: 'retry', status: r.status };
-    return { sent: 'drop', status: r.status };
+async function post(payload: DiagnosticPayload): Promise<{ sent: Sent; status: number; expired: boolean }> {
+    const r = await ownerApi('/api/diagnostics', { method: 'POST', body: payload });
+    if (r.ok) return { sent: 'sent', status: r.status, expired: false };
+    if (r.status === 0 || r.status === 401 || r.status >= 500) return { sent: 'retry', status: r.status, expired: r.expired };
+    return { sent: 'drop', status: r.status, expired: false };
+}
+
+/** Kept for later — only where there is an account it could later go to. Says whether it was kept. */
+async function keep(payload: DiagnosticPayload): Promise<boolean> {
+    if (!signedInBefore()) return false;
+    await OUTBOX.add(payload);
+    return true;
 }
 
 /**
@@ -182,19 +194,14 @@ export async function flushDiagnostics(): Promise<number> {
 
 /**
  * File a record on its own — after a read, after a failure. Silent and best-effort: resolves
- * whatever happens, never throws, and keeps what it could not send for later.
+ * whatever happens, never throws, and keeps what it could not send for later (`keep`).
  */
 export async function recordDiagnostic(input: DiagnosticInput): Promise<void> {
     if (!isPreviewBuild()) return;
     try {
         const payload = await diagnosticPayload(input);
-        // Not confirmed yet: kept, as a record that could not go is, and not sent.
-        if (!syncAllowed()) {
-            await OUTBOX.add(payload);
-            return;
-        }
         const { sent } = await post(payload);
-        if (sent === 'retry') await OUTBOX.add(payload);
+        if (sent === 'retry') await keep(payload);
         else if (sent === 'sent') await flushDiagnostics();
     } catch {
         // A report about a failure must never become a second failure.
@@ -206,13 +213,7 @@ export async function sendDiagnostic(input: DiagnosticInput): Promise<Diagnostic
     const payload = await diagnosticPayload(input);
     const uploadedBytes = JSON.stringify(payload).length;
     if (!isPreviewBuild()) return { ok: false, id: payload.id, uploadedBytes: 0, error: 'this build does not sync' };
-    if (!syncAllowed()) {
-        // SEND is behind the notice, so this is the guard rather than a path anyone takes: kept, as
-        // a record that could not go is, and not sent before the owner has confirmed.
-        await OUTBOX.add(payload);
-        return { ok: false, queued: true, id: payload.id, uploadedBytes, error: 'notice not confirmed' };
-    }
-    const { sent, status } = await post(payload);
+    const { sent, status, expired } = await post(payload);
     if (sent === 'sent') {
         void flushDiagnostics();
         return { ok: true, id: payload.id, uploadedBytes };
@@ -220,8 +221,11 @@ export async function sendDiagnostic(input: DiagnosticInput): Promise<Diagnostic
     if (sent === 'retry') {
         // The report about a link failure can itself fail on the same dead network. It is kept and
         // goes with the next send that works — and it is still on screen, where COPY works now.
-        await OUTBOX.add(payload);
-        return { ok: false, queued: true, id: payload.id, uploadedBytes, error: status ? `HTTP ${status}` : 'offline' };
+        const queued = await keep(payload);
+        return {
+            ok: false, queued, expired, id: payload.id, uploadedBytes: status ? uploadedBytes : 0,
+            error: status ? `HTTP ${status}` : 'offline',
+        };
     }
     return { ok: false, id: payload.id, uploadedBytes, error: `HTTP ${status}` };
 }
@@ -241,14 +245,12 @@ export interface CloudDiagnostic {
 }
 
 export async function listCloudDiagnostics(): Promise<{ rows: readonly CloudDiagnostic[] | null; expired: boolean }> {
-    if (!syncAllowed()) return { rows: null, expired: false };
-    const r = await api<{ diagnostics?: CloudDiagnostic[] }>('/api/diagnostics?practice=1&limit=100');
+    const r = await ownerApi<{ diagnostics?: CloudDiagnostic[] }>('/api/diagnostics?practice=1&limit=100');
     return { rows: r.ok ? r.data?.diagnostics ?? [] : null, expired: r.expired };
 }
 
 export async function deleteCloudDiagnostic(id: string): Promise<{ ok: boolean; expired: boolean }> {
-    if (!syncAllowed()) return { ok: false, expired: false };
-    const r = await api(`/api/diagnostics/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const r = await ownerApi(`/api/diagnostics/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return { ok: r.ok, expired: r.expired };
 }
 
