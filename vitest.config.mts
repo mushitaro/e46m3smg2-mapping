@@ -17,6 +17,12 @@ export default defineConfig({
     },
     test: {
         include: ['packages/**/*.test.ts', 'src/**/*.test.ts'],
+        /**
+         * Vendored from upstream byte for byte (scripts/verify-ds2-core-sync.mjs), but it drives the
+         * multi-module SimulatedBus of upstream simulator.ts, and simulator.ts is not vendored here: it
+         * imports the FTDI simulator (COUPLED_TO_THE_SPLIT). It can run once part B lands.
+         */
+        exclude: ['**/node_modules/**', 'packages/ds2-core/src/bus.test.ts'],
         environment: 'node',
     },
 });
