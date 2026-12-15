@@ -10,6 +10,7 @@
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
@@ -67,6 +68,9 @@
   ],
   "exclude": [
     "node_modules",
-    "types/workers-webcrypto.d.ts"
+    "types/workers-webcrypto.d.ts",
+    // Vendored from upstream byte for byte (scripts/verify-ds2-core-sync.mjs), but it drives the
+    // multi-module SimulatedBus of upstream simulator.ts, which is not vendored here (COUPLED_TO_THE_SPLIT).
+    "packages/ds2-core/src/bus.test.ts"
   ]
 }

@@ -1,3 +1,7 @@
 # Hooks run under sh, which reads a CRLF shebang as a program called "sh\r".
 .githooks/* text eol=lf
 *.png binary
+# The vendored DS2 core is compared to upstream BYTE for byte (scripts/verify-ds2-core-sync.mjs), and
+# upstream pins LF (E46M3-Diagnosis/.gitattributes). With core.autocrlf a fresh checkout here wrote CRLF
+# and the gate failed on line endings alone, on content that was identical.
+packages/ds2-core/** text eol=lf
