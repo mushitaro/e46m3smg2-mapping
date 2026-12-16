@@ -136,6 +136,10 @@ tables    extractions, diagnostics
   owner が NULL の INSERT と UPDATE を trigger で拒否します
 - どちらも `(owner, created_at DESC)` の index
 
+`migrations/0004_owner_moved.sql` は、その行を、ゲートが今付ける運営者の id（`50e199f8-…`）へ移します。
+2026-11-27 に本人の確認が M の土台へ移り、運営者の m3 のアカウントが土台のアカウントに一つにまとめられたので、
+古い id のままでは一覧が空・復元が 404・同じセッションの保存し直しが 409 になります（`src/lib/ownerMoved.test.ts`）。
+
 運営者がリモートに当てるときは、先に `wrangler d1 export smg2-tuner-runs --remote` で控えを取り
 （git の外に置く）、time-travel の時点を記録し、前後で件数が合うことを確かめます。
 
