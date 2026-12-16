@@ -144,6 +144,7 @@ import {
 import { diffItems, type CompareView, type GraphMode, type Variant } from '@/lib/calibration/compare';
 import { shapeOf } from '@/lib/calibration/run';
 import { readingNotice } from '@/lib/readingNotice';
+import { probeSummary, reasonText } from '@/lib/probeText';
 import { APP_VERSION, BUILD_ID, CAPABILITIES } from '@/lib/version';
 import {
     createWorkspace,
@@ -1688,7 +1689,7 @@ function hubConfig(
             Icon: Crosshair,
             tone: 'ready',
             onClick: () => void link.probe(zb || undefined),
-            notice: link.error ?? link.probeReport?.summary ?? t.noticeProbeUnknown,
+            notice: link.error ?? (link.probeReport ? probeSummary(link.probeReport, t.probe) : t.noticeProbeUnknown),
             noticeKind: link.error ? 'error' : 'caution',
         };
     }
@@ -1901,7 +1902,7 @@ function StartupPane({
                 <Section
                     title={C.secProbe}
                     count={link.probeReport.candidates.length}
-                    note={link.probeReport.summary}
+                    note={probeSummary(link.probeReport, t.probe)}
                 >
                     <div className="flex flex-col gap-1">
                         {link.probeReport.candidates.map(c => {
@@ -1916,7 +1917,7 @@ function StartupPane({
                                     <span className="font-mono text-[11px] text-slate-200">
                                         seg 0x{c.segment.toString(16).padStart(2, '0')} · base 0x{c.baseAddress.toString(16).padStart(6, '0')}
                                     </span>
-                                    <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{c.reasons.join(' · ')}</span>
+                                    <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{c.reasons.map(r => reasonText(r, t.probe)).join(' · ')}</span>
                                     <span className={`shrink-0 font-mono text-[11px] ${c.score >= 0.75 ? 'text-blue-400' : 'text-slate-600'}`}>
                                         {Math.round(c.score * 100)}%
                                     </span>

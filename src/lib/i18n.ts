@@ -24,6 +24,7 @@
  */
 
 import { useEffect, useSyncExternalStore } from 'react';
+import type { ProbeWords } from './probeText';
 
 export type Lang = 'ja' | 'en';
 
@@ -71,6 +72,8 @@ export interface Catalog {
     // Prose the operator needs in order to decide what to do next
     zbNote: string;
     manualNote: string;
+    /** The ADDRESS-SPACE PROBE's result and each candidate's reasons (lib/probeText). */
+    probe: ProbeWords;
     openImageNote: (bytes: string) => string;
     practiceNote: string;
     noChecksumNote: string;
@@ -263,6 +266,28 @@ const EN: Catalog = {
     manualNote:
         'Only needed when the probe finds nothing. Segment and base as hex. The candidates are ' +
         'guesses; this ECU may decode somewhere nobody has listed.',
+    probe: {
+        confirmed: (s, b, reasons) => `segment ${s}, base ${b} — ${reasons.join('; ')}`,
+        ambiguous: (n, places) =>
+            `${n} candidates scored strongly (${places.join(', ')}). Ambiguous — widen the anchors before trusting either.`,
+        best: (place, percent, reason) =>
+            `Nothing could be confirmed without a ZB number to match. Best is ${place} at ${percent}% — ` +
+            `${reason}. Reading from it is safe; check the decoded values look physically possible.`,
+        noData: 'Nothing answered with data. Every candidate read as all-0x00 or all-0xFF.',
+        noCandidates: 'no candidates were tried',
+        reason: {
+            noneRead: 'no anchor could be read',
+            someFailed: (f, total) => `${f} of ${total} anchors failed to read`,
+            allZero: 'every anchor read as all-zero — unmapped or wrong base',
+            allFf: 'every anchor read as all-0xFF — erased or unmapped',
+            data: 'anchors returned data that is neither all-0x00 nor all-0xFF',
+            zbFound: zb => `found the expected ZB number ${zb} at an identity anchor`,
+            zbMissing: zb => `the expected ZB number ${zb} is not present`,
+            ascii: (p, text) => `${p}% of an anchor is printable ASCII ("${text}")`,
+            asciiPartial: p => `${p}% printable ASCII — structured, but not obviously identity`,
+            notText: 'anchors do not look like text',
+        },
+    },
     openImageNote: b =>
         `A ${b}-byte calibration window or a 524,288-byte full flash. The definition is chosen ` +
         `from the length, not from a setting.`,
@@ -477,6 +502,29 @@ const JA: Catalog = {
     manualNote:
         '探索が何も見つけられなかったときにだけ必要です。セグメントとベースを 16 進で。' +
         '候補は推測なので、この ECU が誰も挙げていない場所でデコードしている可能性があります。',
+    probe: {
+        confirmed: (s, b, reasons) => `セグメント ${s}、ベース ${b} — ${reasons.join('、')}`,
+        ambiguous: (n, places) =>
+            `${n} 個の候補が強く一致しました（${places.join('、')}）。どちらとも決められません。` +
+            `信じる前に、識別アンカーを広げてください。`,
+        best: (place, percent, reason) =>
+            `照合する ZB 番号が無いため、確認できた候補はありません。最も近いのは ${place}（${percent}%）— ` +
+            `${reason}。ここから読んでも安全です。読んだあとに、復号値が物理的にあり得るかを確認してください。`,
+        noData: 'データを返した候補はありません。どの候補も、すべて 0x00 かすべて 0xFF でした。',
+        noCandidates: '候補を一つも試していません。',
+        reason: {
+            noneRead: '識別アンカーを一つも読めなかった',
+            someFailed: (f, total) => `識別アンカー ${total} 個のうち ${f} 個を読めなかった`,
+            allZero: 'どの識別アンカーもすべて 0x00 — 未割り当てか、ベース違い',
+            allFf: 'どの識別アンカーもすべて 0xFF — 消去済みか未割り当て',
+            data: '識別アンカーが、すべて 0x00 でもすべて 0xFF でもないデータを返した',
+            zbFound: zb => `識別アンカーに、期待した ZB 番号 ${zb} があった`,
+            zbMissing: zb => `期待した ZB 番号 ${zb} は無い`,
+            ascii: (p, text) => `識別アンカーの ${p}% が印字できる ASCII（"${text}"）`,
+            asciiPartial: p => `${p}% が印字できる ASCII — 構造はあるが、識別の文字列とは言えない`,
+            notText: '識別アンカーは文字列に見えない',
+        },
+    },
     openImageNote: b =>
         `${b} バイトの較正窓、または 524,288 バイトのフルフラッシュ。` +
         `定義ファイルは設定ではなく長さから選ばれます。`,
@@ -649,7 +697,8 @@ const JA: Catalog = {
     privacyHint: 'プライバシーポリシー — この ACW 版が送るものと、その理由',
 };
 
-const STRINGS: Record<Lang, Catalog> = { ja: JA, en: EN };
+/** Both catalogs. Exported for tests that check one language against the other. */
+export const STRINGS: Record<Lang, Catalog> = { ja: JA, en: EN };
 
 /**
  * The browser decides.
