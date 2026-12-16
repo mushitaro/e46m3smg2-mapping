@@ -1,0 +1,33 @@
+-- The operator's rows, under the account id the gate now gives them.
+--
+-- 0003 filed every earlier row under the operator's m3 account (ac5c6c31-…), and every row since
+-- went under whatever account the gate resolved. Since 2026-11-27 m3 no longer answers that itself:
+-- identity moved to M's platform (tsunagi-m-platform), and m3 passes the gate's question through to
+-- it. When m3's people were carried there, the operator's m3 account was joined onto the account the
+-- operator already had on the platform (`migrate:m3 --same`, the platform's docs/design.md §8): its
+-- sessions and rights now belong to 50e199f8-…, and ac5c6c31-… exists nowhere any more. So the gate
+-- has put 50e199f8-… on every request since, and every statement in functions/api carries
+-- `owner = ?`:
+--
+--   - the cloud list (GET /api/extractions, /api/diagnostics) answers with nothing;
+--   - a restore (GET /api/extractions/:id) answers 404;
+--   - saving the same session again (same id) answers 409, as if it were someone else's; the same
+--     image under a new id would make a second row of one calibration, under the new id.
+--
+-- Measured on the store, 2026-12-16 (read only): extractions 4, diagnostics 2, all under
+-- ac5c6c31-…, none under 50e199f8-… or any other owner. extractions is UNIQUE (owner, sha256): an
+-- image the new id already holds would make the first UPDATE fail — and the whole file with it —
+-- rather than lose a row. There is none today; count again just before applying (below).
+-- diagnostics' triggers refuse only a NULL owner, which this never writes.
+--
+-- Before applying remotely (the operator's decision — it writes to the store):
+--   npx wrangler d1 export smg2-tuner-runs --remote --output <outside git>
+-- note the time-travel point, and count by owner before and after (the totals must match):
+--   SELECT owner, count(*) FROM extractions GROUP BY owner;   -- and diagnostics
+--   SELECT count(*) FROM extractions a JOIN extractions b ON a.sha256 = b.sha256
+--    WHERE a.owner = 'ac5c6c31-…' AND b.owner = '50e199f8-…';  -- must be 0
+-- then `npx wrangler d1 migrations apply smg2-tuner-runs --remote`.
+-- Pinned by src/lib/ownerMoved.test.ts.
+
+UPDATE extractions SET owner = '50e199f8-22c8-4201-b3d8-ea2b15d0d715' WHERE owner = 'ac5c6c31-5137-4fd7-9b5d-ceb17f98027c';
+UPDATE diagnostics SET owner = '50e199f8-22c8-4201-b3d8-ea2b15d0d715' WHERE owner = 'ac5c6c31-5137-4fd7-9b5d-ceb17f98027c';
