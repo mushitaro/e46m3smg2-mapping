@@ -451,11 +451,14 @@ export function ValuePane({
                 }
             />
 
-            {/* The form, and the axis a section runs along. Reserved height. */}
-            <div className="no-scrollbar flex h-[26px] flex-none items-center gap-3 overflow-x-auto whitespace-nowrap px-1">
+            {/* The form, and the axis a section runs along. Reserved height.
+                Tighter below a 400px pane: at 360 the row ran 21px past the edge and REFERENCE, a
+                control, sat off-screen behind a scroller with no scrollbar. The gaps and the title's
+                floor give the room; the buttons keep their own spacing. */}
+            <div className="no-scrollbar flex h-[26px] flex-none items-center gap-2 overflow-x-auto whitespace-nowrap px-1 @min-[400px]:gap-3">
                 {/* A floor, because everything else in this row refuses to shrink and this is
                     the only thing that will. */}
-                <span className="min-w-[64px] max-w-[38%] truncate font-mono text-[11px] font-bold text-slate-100">
+                <span className="min-w-[48px] max-w-[38%] truncate font-mono text-[11px] font-bold text-slate-100 @min-[400px]:min-w-[64px]">
                     {item ? item.title : '—'}
                 </span>
                 <div className="flex items-center gap-2">
@@ -467,7 +470,7 @@ export function ValuePane({
                 </div>
                 {/* WHOSE numbers, next to what shape they are drawn in. Three readings, not two. */}
                 {comparing && (
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 @min-[400px]:gap-2">
                         <ModeButton on={view === 'subject'} onClick={() => onView('subject')} title={t.viewSubjectHint}>
                             {C.viewSubject}
                         </ModeButton>

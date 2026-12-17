@@ -71,7 +71,7 @@ function d1(db: Database) {
 
 const image = Buffer.from('SMG2 calibration image, stock');
 const SHA = createHash('sha256').update(image).digest('hex');
-const B64 = gzipSync(image).toString('base64');
+const B64 = Buffer.from(gzipSync(image)).toString('base64');
 const T0 = Date.UTC(2026, 9, 1);
 
 function store() {

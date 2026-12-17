@@ -1123,7 +1123,10 @@ export default function Home() {
                     className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5"
                     style={{ background: 'linear-gradient(to right, #0A9BDB 0 33.333%, #9B84E8 33.333% 66.667%, #F11A22 66.667% 100%)' }}
                 />
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+                {/* gap-2 below 400px: at 360 the name with the ACW badge beside it came to "E46M3SMG2 /// MAP…"
+                    with gap-3 and a 60% cap on the name. The badge and the version are shrink-0, so the name
+                    needs no cap of its own to leave them room; it still ellipsizes if a narrower phone comes. */}
+                <div className="flex min-w-0 flex-1 items-center gap-2 min-[400px]:gap-3">
                     {/* An LED, and only that: it states machine state and nothing else. */}
                     <span
                         title={`SMG: ${link.phase}${link.error ? ' — ' + link.error : ''}`}
@@ -1132,7 +1135,7 @@ export default function Home() {
                     {/* On a phone it stands down while the sign-in notice is up: squeezed beside it,
                         it came to one letter at 360px and two at 390, which names nothing. The LED
                         and the badge stay; from 640px — the head unit is 683 — there is room again. */}
-                    <h1 className={`${WORDMARK} ${signInNews ? 'hidden min-[640px]:block' : ''} min-w-0 max-w-[60%] overflow-hidden text-ellipsis whitespace-nowrap text-slate-200 min-[900px]:max-w-none`}>
+                    <h1 className={`${WORDMARK} ${signInNews ? 'hidden min-[640px]:block' : ''} min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-slate-200`}>
                         E46M3SMG2 <MMark /> MAPPING
                     </h1>
                     {/* What this build is called: ACW on the owners' build, nothing on the release.

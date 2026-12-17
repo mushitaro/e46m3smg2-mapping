@@ -45,8 +45,13 @@ export function CompareBar({
         tone: string,
     ) => (
         <div className="flex min-w-0 max-w-[220px] flex-1 items-center gap-1 rounded bg-slate-800 px-2 py-0.5">
-            <span className="shrink-0 text-[9px] uppercase text-slate-500">{label}</span>
+            {/* The word stands down below a 400px pane: beside it, REFERENCE left the file it names
+                as "BA…" at 360 and a ZB number had no room at all. The file is what is chosen here;
+                which side is which still reads from the order, the "vs", the colour and the
+                SUBJECT / Δ / REFERENCE row below, and the select keeps the word as its name. */}
+            <span className="hidden shrink-0 text-[9px] uppercase text-slate-500 @min-[400px]:inline">{label}</span>
             <select
+                aria-label={label}
                 value={value}
                 onChange={e => onChange(e.target.value)}
                 className={`w-full min-w-0 cursor-pointer truncate bg-transparent text-[10px] font-bold outline-none ${tone}`}

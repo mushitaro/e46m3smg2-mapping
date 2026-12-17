@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.1.0, english c36e80482376 -->
+<!-- readme: reviewed 0.3.0, english c36e80482376 -->
 
 BMW E46 M3 の SMG II 変速機 ECU（Siemens SMG2、software 510、DS2 `0x32`）の較正を車から読み出し、名前の付いた値として見せ、編集したものをファイルに書き出します。TSUNAGI///M の MAPPING のツールです。
 

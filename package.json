@@ -1,7 +1,7 @@
 {
   "name": "e46m3-smg2-tuner",
   "meshProject": "smg2-mapping",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "description": "TSUNAGI ///M — E46M3SMG2 /// MAPPING. E46 M3 Siemens SMG2 510 calibration extract & edit.",
