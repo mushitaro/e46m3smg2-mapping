@@ -273,10 +273,14 @@ export function HubNotice({ text, kind = 'info' }: { text?: string; kind?: Notic
         //
         // Leading is pinned to the row height so a font swap cannot grow the panel into the region
         // above it.
-        <div className="mt-1 flex h-[28px] items-center overflow-hidden px-2 min-[900px]:h-[14px]">
+        //
+        // THREE lines below 400px: the hub is drawn scaled down on a 360px phone, and the caution
+        // after PROBE ("…読んだあとに復号値が物理的にあり得るかを確認してください。") came to three
+        // lines there and lost its verb. 14px more is taken from the image area, not the hub.
+        <div className="mt-1 flex h-[42px] items-center overflow-hidden px-2 min-[400px]:h-[28px] min-[900px]:h-[14px]">
             {show && (
                 <p
-                    className={`line-clamp-2 text-[11px] leading-[14px] min-[900px]:line-clamp-1 ${NOTICE[kind]}`}
+                    className={`line-clamp-3 text-[11px] leading-[14px] min-[400px]:line-clamp-2 min-[900px]:line-clamp-1 ${NOTICE[kind]}`}
                     title={text}
                 >
                     {text}

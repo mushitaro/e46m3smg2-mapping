@@ -4,7 +4,7 @@
 English | [日本語](README.ja.md)
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.1.0 -->
+<!-- readme: reviewed 0.3.0 -->
 
 Reads the calibration of the BMW E46 M3's SMG II transmission ECU (Siemens SMG2, software 510, DS2 `0x32`) out of the car, shows it as named values, and saves your edits to a file. A TSUNAGI///M tool in the MAPPING category.
 
