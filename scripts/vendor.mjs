@@ -20,7 +20,7 @@ const manifestPath = join(packages, 'VENDOR.json');
 /** `taken` is what this app needs, and the record of where it comes from. */
 const SOURCES = {
     mate: {
-        repository: 'https://github.com/mushitaro/mate-tsunagi',
+        repository: 'mate-tsunagi',
         folder: '.',
         taken: ['LICENSE', 'PROVENANCE.md', 'package.json', 'src'],
     },

@@ -1,7 +1,7 @@
 {
   "//": "Written by scripts/vendor.mjs --update. Change the other repository, not the copy.",
   "mate": {
-    "repository": "https://github.com/mushitaro/mate-tsunagi",
+    "repository": "mate-tsunagi",
     "folder": ".",
     "commit": "e0d718aae316851d3ff94692aca86ad918d66abe",
     "files": {
