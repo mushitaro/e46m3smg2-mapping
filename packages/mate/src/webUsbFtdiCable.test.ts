@@ -17,7 +17,10 @@ class FakeChip implements UsbDeviceLike {
     readonly sent: number[] = [];
     status = 0;
     unplugged = false;
+    /** How long the chip takes to say that it has emptied itself. */
     emptyingMs = 0;
+    /** The requests to empty the chip and the sends, in the order they reached it. */
+    readonly order: ('empty' | 'send')[] = [];
     /** A request number the chip answers with a stall. */
     refuses = -1;
     /** Bytes the line returns for what was sent, as a K-line does. */
@@ -44,12 +47,15 @@ class FakeChip implements UsbDeviceLike {
         this.requests.push([s.request, s.value, s.index]);
         if (s.request === this.refuses) return { status: 'stall' as UsbStatus };
         if (s.request === 0 && s.value === 2) {
-            await new Promise((r) => setTimeout(r, this.emptyingMs));
+            // The chip empties itself when the request arrives. Its word that it is done comes later.
+            this.order.push('empty');
             this.waiting = [];
+            await new Promise((r) => setTimeout(r, this.emptyingMs));
         }
         return { status: 'ok' as UsbStatus };
     }
     async transferOut(_: number, data: ArrayBufferView | ArrayBufferLike) {
+        this.order.push('send');
         this.sent.push(...(data as Uint8Array));
         if (this.returnsSent) this.waiting.push(...(data as Uint8Array));
         return { status: 'ok' as UsbStatus };
@@ -209,20 +215,24 @@ it('empties the chip once for every discard, and says which bytes it threw away 
     expect(cable.queued).toBe(2);
     const before = emptied();
     expect([...cable.discard()]).toEqual([7, 8]);
-    // The request to the chip finishes later; `send` waits for it.
+    // The request has reached the chip by now; its word that it is done comes later.
     await cable.send(Uint8Array.of(1));
     expect(emptied()).toBe(before + 1);
     expect(cable.queued).toBe(0);
     await cable.disconnect();
 });
 
-it('does not empty the chip over the answer to the next question', async () => {
+it('hands the request to empty the chip over before the next bytes, and does not wait for the chip to say it is done', async () => {
     const { chip, cable } = setup();
     await cable.connect();
     chip.returnsSent = true;
-    chip.emptyingMs = 20;
+    chip.emptyingMs = 60;
+    chip.order.length = 0;
     cable.discard();
+    const before = performance.now();
     await cable.send(Uint8Array.of(1, 2, 3));
+    expect(performance.now() - before).toBeLessThan(30);
+    expect(chip.order).toEqual(['empty', 'send']);
     expect([...(await cable.take(3, 200))]).toEqual([1, 2, 3]);
     await cable.disconnect();
 });

@@ -23,4 +23,5 @@ export { permitWrite, type Gate, type WritePermit } from './gate.ts';
 export type { LinkStatistics } from './meter.ts';
 export type { ExchangeTimesReport, Spread, TimeParts, TimesSummary } from './exchangeTimes.ts';
 export { Rota, type RotaOptions, type Watched } from './rota.ts';
+export { Rounds, type Asked, type Round, type RoundItem, type RoundsOptions } from './rounds.ts';
 export { largestThatWorks } from './survey.ts';

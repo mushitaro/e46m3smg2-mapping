@@ -36,8 +36,6 @@ export class WebUsbFtdiCable implements CablePort {
     private line: LineSettings;
     private device: UsbDeviceLike | null = null;
     private route = { interfaceNumber: 0, input: 0, output: 0, packetSize: 64 };
-    /** The chip being emptied by `discard`, which does not wait for it. */
-    private emptying: Promise<void> = Promise.resolve();
     /** The running receive loop. A new object means a new loop; an old one stops when it notices. */
     private loop: { finished: Promise<void>; alive: boolean } | null = null;
     /**
@@ -144,8 +142,9 @@ export class WebUsbFtdiCable implements CablePort {
         this.inbox.observer?.sendStarted?.(performance.now());
         let status;
         try {
-            // The answer to these bytes must not be in the chip while an earlier `discard` empties it.
-            await this.emptying;
+            // Not held back for an earlier `discard`: its request to empty the chip was handed over
+            // before these bytes, and waiting for the chip's word that it is done would add one
+            // USB round trip to every exchange.
             ({ status } = await device.transferOut(this.route.output, bytes));
         } catch (e) {
             throw new CableError('send-failed', `Sending failed: ${asError(e).message}`, e);
@@ -166,10 +165,13 @@ export class WebUsbFtdiCable implements CablePort {
         return this.inbox.queued;
     }
 
-    /** Also empties the chip. That part finishes later; `send` waits for it. */
+    /**
+     * Also empties the chip. The request is handed to the chip here, before anything that is sent
+     * afterwards, and nothing waits for the chip to say it is done.
+     */
     discard(): Uint8Array {
         const dropped = this.inbox.discard();
-        if (this.device) this.emptying = this.emptyChip().catch(() => {});
+        if (this.device) void this.emptyChip().catch(() => {});
         return dropped;
     }
 
