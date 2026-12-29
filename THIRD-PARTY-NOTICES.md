@@ -96,9 +96,6 @@ Everything else: the DS2 link and transports, the XDF engine, the C16x decoder, 
 identification, the write-telegram builder (which the app does not send — `canWriteToEcu` is
 false), the app, and the analysis documents in `docs/`. MIT.
 
-`packages/mate` is a copy of the `mate-tsunagi` repository (MIT, the same author).
-Its `PROVENANCE.md` says where each file and each number comes from.
-
-`packages/ds2-next` holds the DS2 telegrams for reading. It is a copy of part of another repository
-of the same author, which also holds the record of where each number comes from.
-`scripts/vendor.mjs` keeps both copies identical to the commits in `packages/VENDOR.json`.
+`packages/ds2-core` is a vendored copy of the same package in
+[E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring) (MIT, the same author);
+`scripts/verify-ds2-core-sync.mjs` keeps the two identical.

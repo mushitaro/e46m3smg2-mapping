@@ -2,8 +2,8 @@
  * PRACTICE mode: a simulated SMG II, driven through the real link.
  *
  * This exists so the connect -> probe -> read sequence can be rehearsed, and so the read loop can
- * be exercised, without a car. It is a simulated DEVICE — `WebSerialCable`, Mate's `Link`
- * and `Smg2ReadLink` are the production classes, so framing, echo verification, retries and the
+ * be exercised, without a car. It is a simulated DEVICE — `WebSerialTransport`, `Ds2Link` and
+ * `Smg2ReadLink` are the production classes, so framing, echo verification, retries and the
  * address probe are genuinely running. A mock of the link would prove only that the UI renders.
  *
  * **The bytes are invented.** No real SMG2 dump exists yet. Everything a practice run produces is
@@ -12,16 +12,13 @@
  * later, and someone will try to flash it.
  */
 
-import { ds2Wire } from '@tsunagi/ds2-transport';
-import type { SerialPortLike, WireSettings } from '@tsunagi/mate';
+import { simulatedPort, type Ds2Frame, type SerialPortLike } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Control } from '@tsunagi/ds2-core';
 import {
     CALIBRATION_WINDOW,
     FULL_IMAGE_LENGTH,
     IDENTITY_ANCHORS,
-    SimulatedSmg2,
-    accepted,
     correctChecksum,
-    memoryRequest,
 } from '@tsunagi/ds2-smg2';
 
 /** The reference car's identity, from the recorded EdiabasLib capture (ZB 7843260, HW 2F, SW 10). */
@@ -106,38 +103,38 @@ export function buildPracticeImage(): Uint8Array {
 }
 
 /**
- * A `requestPort` for `WebSerialCable` backed by the practice device.
+ * A `requestPort` for `WebSerialTransport` backed by the practice device.
  *
  * Only read controls are answered with data. Anything else gets a bare ACK, and since
- * `@tsunagi/ds2-smg2` refuses to send a write telegram at all, nothing ever reaches that path.
+ * `@tsunagi/ds2-smg2` refuses to compose a write telegram at all, nothing ever reaches that path.
  */
 export function practiceRequestPort(image = buildPracticeImage()): {
     requestPort: () => Promise<SerialPortLike>;
     image: Uint8Array;
 } {
-    const port = new SimulatedSmg2({
-        answer: (request) => {
-            const memory = memoryRequest(request);
-            if (memory) {
-                const { segment, address, count } = memory;
+    const { requestPort } = simulatedPort({
+        address: Ds2Address.SMG,
+        respond: (request: Ds2Frame) => {
+            if (request.controlOrStatus === Ds2Control.READ_MEMORY) {
+                const [segment, a2, a1, a0, count] = request.payload;
+                const address = (a2 << 16) | (a1 << 8) | a0;
                 if (segment !== PRACTICE_SEGMENT || address + count > image.length) {
                     // An unmapped decode reads as 0xFF, which is what the probe has to reject.
-                    return accepted(new Uint8Array(count).fill(0xff));
+                    return { payload: new Uint8Array(count).fill(0xff) };
                 }
-                return accepted(image.subarray(address, address + count));
+                return { payload: image.subarray(address, address + count) };
             }
-            if (request[0] === 0x53) {
-                return accepted(new TextEncoder().encode(
-                    `FEP ${PRACTICE_IDENTITY.zbNumber} SIEMENS ${PRACTICE_IDENTITY.hardwareNumber}`));
+            if (request.controlOrStatus === 0x53) {
+                return {
+                    payload: new TextEncoder().encode(
+                        `FEP ${PRACTICE_IDENTITY.zbNumber} SIEMENS ${PRACTICE_IDENTITY.hardwareNumber}`),
+                };
             }
-            return accepted();
+            return null;
         },
     });
-    return { requestPort: async () => port, image };
+    return { requestPort, image };
 }
-
-/** The simulated port hands bytes on at once, so there is no cable to wait for. */
-export const PRACTICE_WIRE: WireSettings = { ...ds2Wire('web-serial'), deliveryMs: 0 };
 
 /** The window a practice read covers, matching what a real extraction would take. */
 export const PRACTICE_WINDOW = CALIBRATION_WINDOW;

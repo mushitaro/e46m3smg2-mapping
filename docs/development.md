@@ -60,23 +60,21 @@ SYNC で自分のアカウントに保存でき、運営者は `npm run pull` �
 
 ハードウェア無しで全経路を試すには、ハブの **PRACTICE MODE**。
 シミュレートされるのは**デバイス**であって、リンクではありません
-（`WebSerialCable` / `Link` / `Smg2ReadLink` は本番クラスがそのまま動きます）。
+（`WebSerialTransport` / `Ds2Link` / `Smg2ReadLink` は本番クラスがそのまま動きます）。
 
 ## 構成
 
 ```
 packages/
-  mate/             ケーブル（Web Serial・WebUSB + FTDI）と、その上のリンク（待ち・聞き直し・順番）
-  ds2-next/         DS2 の電文と、答えの見分け。mate も ds2-next も複製で、
-                    verify:vendor が packages/VENDOR.json と違えばビルドを落とす
-  ds2-transport/    DS2 の回線の設定・経路判定と画面の文・通信の記録
-  ds2-smg2/         SMG II 固有: メモリ配置・送ってよい命令・待ち時間・アドレス空間 PROBE・模擬の SMG II
-  ds2-smg2-write/   書き込みの電文と確認。アプリに送る経路は無い
+  ds2-core/         E46M3-Diagnosis からのベンダーコピー（一次ソースは向こう）
+                    verify:ds2-core-sync がハッシュ不一致でビルドを落とす
+  ds2-smg2/         SMG II 固有: メモリ配置・読取専用リンク・アドレス空間 PROBE
+  ds2-transport/    バイトトランスポート2種と経路判定。Tuner の byteTransport.ts 系を移植
   xdf-engine/       XDF パーサ / バリデータ / コーデック（ECU 非依存、エンディアンは定義から）
 functions/          Cloudflare Pages Functions: ゲート（_middleware.ts・_owner-gate/）と
                     SYNC API（/api/extractions・/api/diagnostics。持ち主ごとに分けて保存・一覧・取得・削除）
 migrations/         D1 スキーマ
-scripts/            ビルド順序 / プレビューのブランド付け / SW 生成 / 複製の更新と検査 /
+scripts/            ビルド順序 / プレビューのブランド付け / SW 生成 / ds2-core 同期検査 /
                     ゲート・公開ツリー・ブランドの検査 / 配信の関門 / D1 からの取り出し
 public/icons/       M ICON の mapping セット（製品版）と -dev- セット（ACW 版）。
                     tsunagi-m3 の scripts/m-icons.mjs --word mapping で生成
@@ -88,5 +86,5 @@ src/
   lib/                定義の選択・ワークスペース・PRACTICE デバイス・SYNC（owner-sync.ts は正本の複製）
 ```
 
-`mate` と `ds2-next` は**編集しないこと**。元のリポジトリを直して `node scripts/vendor.mjs --update <名前> <clone>` で
-写し直します。版の記録は `packages/VENDOR.json` 一つです。載せ替えたときの新旧の比較は [link.md](link.md)。
+`ds2-core` は**編集しないこと**。直すなら上流（`E46M3-Diagnosis/packages/ds2-core`）を直して
+コピーし直す。あのファイル群のコメントは実車で取った測定値と、各ガードが生まれた事故の記録です。

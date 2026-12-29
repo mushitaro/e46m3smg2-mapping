@@ -35,13 +35,8 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
 
 - **読み取りと書き込みはパッケージで分かれている。**`@tsunagi/ds2-smg2` は読むだけで、
   書き込みは `@tsunagi/ds2-smg2-write` にしか無い。前者に書き込みを足さない。
-- `packages/mate`（ケーブルと、一往復ずつ運ぶリンク）は `mushitaro/mate-tsunagi` の、`packages/ds2-next`（DS2 の電文と
-  答えの見分け）は 運営者の非公開のリポジトリの `ds2-next/` の**複製**。ここで編集しない。向こうを直して
-  `node scripts/vendor.mjs --update <mate|ds2-next> <clone>`。版の記録は `packages/VENDOR.json` 一つで、違えばビルドが落ちる。
-  元のリポジトリは非公開なので、写すのは使うファイルだけにし、BMW のファイルから取った名前と、非公開の文書名・PR 番号・リンクが
-  入っていないことを push の前に確かめる。
-- DS2 の回線の設定・経路の言葉・通信の記録は `packages/ds2-transport`。待ち時間と再送の数は `packages/ds2-smg2/src/link.ts` の
-  `TIMING` 一つ。SMG II に送ってよい命令も同じファイルの `readOnly` が決め、リンクは送るたびにそこを通る。
+- `@tsunagi/ds2-core` は fork ではなく**複製**。`scripts/verify-ds2-core-sync.mjs` が
+  上流（E46M3-Diagnosis）とのハッシュ差でビルドを落とす。直すのは上流側。
 - `scripts/deploy.mjs` は `out/sw.js` の `SOURCE_ID` が現在のソースと一致しなければ拒む。
   この砦を迂回しない。
 - `src/components/ui.tsx` がこの系で最も揃ったプリミティブ集。新しい部品はここに足す。
