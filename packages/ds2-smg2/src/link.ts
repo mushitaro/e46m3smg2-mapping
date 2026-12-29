@@ -50,7 +50,24 @@ const STEPS: Steps = {
     source: 'measured on a vehicle with the DS2 link this app used before Mate (docs/link.md)',
 };
 const TRIES = 3;
+/**
+ * How often a read is asked again after its tries, while bytes keep coming that are not its answer.
+ * A computer or a cable that stood still hands over late what the ECU sent in time, and each try
+ * that meets those bytes is used up on them. The link this app used before Mate did not count such
+ * tries, up to the same number. A line that stays silent is not asked again: its tries were used
+ * on the ECU.
+ */
+const TRIES_BEHIND_LATE_BYTES = 6;
 const BAUD_RATE = 9600;
+
+/** Whether what failed the read was bytes from before it, and not the ECU's answer to it. */
+function metLateBytes(error: unknown): boolean {
+    if (!(error instanceof LinkError)) return false;
+    if (error.code === 'not-returned') return error.returned !== 'nothing';
+    if (error.code === 'line-disturbed') return true;
+    // A whole answer of another length is what the ECU says to this request, and stays its answer.
+    return error.code === 'broken-answer' && !(error.received && ds2Framing.examine(error.received, SMG2_ADDRESS).kind === 'frame');
+}
 
 /** Every send of the link passes here, repeats, markers and keep-alives included. */
 const readOnly: Gate = (_peer, body) => {
@@ -225,13 +242,31 @@ export class Smg2ReadLink {
         }
     }
 
+    /** A read, asked again behind bytes that are late. The link asks its marker in front of each. */
+    private async readBehindLateBytes(body: Uint8Array): Promise<Uint8Array> {
+        let failed: unknown;
+        for (let again = 0; again <= TRIES_BEHIND_LATE_BYTES; again++) {
+            if (again > 0) {
+                this.repeats++;
+                await new Promise((done) => setTimeout(done, STEPS.againAfterMs));
+            }
+            try {
+                return await this.link.read(this.peer, body, again > 0 ? { tries: 1 } : {});
+            } catch (error) {
+                failed = error;
+                if (this.aborted || !metLateBytes(error)) break;
+            }
+        }
+        throw failed;
+    }
+
     /**
      * The one place a request leaves this class, the keep-alive aside. Returns the data after the
      * status byte. `count` is how many bytes of data the request asked for, where it says so.
      */
     private async ask(body: Uint8Array, what: string, count?: number): Promise<Uint8Array> {
         try {
-            return (await this.link.read(this.peer, body)).subarray(1);
+            return (await this.readBehindLateBytes(body)).subarray(1);
         } catch (error) {
             if (!(error instanceof LinkError)) throw error;
             // The ECU received the request and declined it. Which status it gave is the finding.

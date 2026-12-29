@@ -69,6 +69,19 @@ export const scenarios = [
         },
     },
     {
+        name: 'computer: it stands still for 6 s in the middle of a read, and reads on',
+        async run(t) {
+            await connectAndProbe(t);
+            await car(t, { still: { read: (await carSays(t)).reads + 90, ms: 6000 } });
+            await press(t, 'READ');
+            await readDone(t);
+            await openTable(t);
+            assert.deepEqual(await shown(t), expected(t), 'no value belongs to another address');
+            const { bin } = await exportFiles(t, 2);
+            assert.ok(bin.bytes.equals(windowOf(t)), 'the file is the car\'s bytes');
+        },
+    },
+    {
         name: 'computer: STOP half way, keep what came, read again',
         async run(t) {
             await connectAndProbe(t);

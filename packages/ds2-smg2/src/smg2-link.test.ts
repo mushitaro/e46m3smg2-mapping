@@ -77,8 +77,8 @@ function ecu(image: Uint8Array): Answer {
     };
 }
 
-async function connect(answer: Answer, options: Smg2LinkOptions & Pick<SimulatorOptions, 'script' | 'late'> = {}) {
-    const port = new SimulatedSmg2({ answer, script: options.script, late: options.late });
+async function connect(answer: Answer, options: Smg2LinkOptions & Pick<SimulatorOptions, 'script' | 'late' | 'still'> = {}) {
+    const port = new SimulatedSmg2({ answer, script: options.script, late: options.late, still: options.still });
     const smg2 = new Smg2ReadLink(new WebSerialCable(DS2_LINE, { requestPort: async () => port }), options);
     await smg2.connect();
     return { port, smg2 };
@@ -496,6 +496,24 @@ describe('what the link does by itself', () => {
         const result = await run(smg2.readRange(TRUE_SEGMENT, 0x32000, 128));
         expect(result.bytes).toEqual(image.slice(0x32000, 0x32000 + 128));
         expect(port.requests).toHaveLength(5);
+    });
+
+    it('reads on behind a computer or a cable that stood still, and takes no late answer for another', async () => {
+        const image = makeEcuImage();
+        for (const ms of [1000, 3000, 5000, 6000, 6500]) {
+            const { smg2 } = await connect(ecu(image), { chunkSize: 120, still: { request: 3, ms } });
+            const { bytes } = await run(smg2.readRange(TRUE_SEGMENT, CALIBRATION_WINDOW.start, 1200));
+            expect(bytes, `${ms} ms`).toEqual(image.slice(CALIBRATION_WINDOW.start, CALIBRATION_WINDOW.start + 1200));
+        }
+    });
+
+    it('does not ask a silent ECU, or one whose answer is short, more often than its tries', async () => {
+        const silent = await connect(ecu(makeEcuImage()), { chunkSize: 120, script: Array(40).fill('silence') });
+        await expect(run(silent.smg2.readBlock(TRUE_SEGMENT, 0, 120))).rejects.toThrow();
+        expect(silent.port.requests).toHaveLength(3);
+        const short = await connect(() => accepted(new Uint8Array(100)), { chunkSize: 120 });
+        await expect(run(short.smg2.readBlock(TRUE_SEGMENT, 0, 120))).rejects.toThrow(/asked for 120 byte\(s\) and got 100/);
+        expect(short.port.requests).toHaveLength(3);
     });
 
     it('sends nothing of its own accord: the app decides when to keep the session open', async () => {

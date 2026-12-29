@@ -31,6 +31,11 @@ export interface SimulatorOptions {
      * too: the ECU answers everything, in the order it was asked.
      */
     readonly late?: { readonly request: number; readonly ms: number };
+    /**
+     * The computer or the cable stands still, from when one request came back: the ECU goes on
+     * hearing and answering, and all of it reaches the page at once when it is over.
+     */
+    readonly still?: { readonly request: number; readonly ms: number };
 }
 
 export const STATUS = { ok: 0xa0, busy: 0xa1, wrongParameter: 0xb0 } as const;
@@ -69,12 +74,19 @@ export class SimulatedSmg2 implements SerialPortLike {
 
     async open(options: Parameters<SerialPortLike['open']>[0]): Promise<void> {
         this.opened.push(options);
-        let toPage: ReadableStreamDefaultController<Uint8Array>;
-        this.readable = new ReadableStream({ start: (controller) => { toPage = controller; } });
+        let page: ReadableStreamDefaultController<Uint8Array>;
+        this.readable = new ReadableStream({ start: (controller) => { page = controller; } });
+        let kept: Uint8Array[] | null = null;
+        const toPage = { enqueue: (bytes: Uint8Array) => { if (kept) kept.push(bytes); else page.enqueue(bytes); } };
         this.writable = new WritableStream({
             write: (telegram) => {
                 const [returned, answer] = this.receive(telegram);
                 if (returned) toPage.enqueue(returned);
+                const { still } = this.options;
+                if (still && !kept && this.requests.length - 1 === still.request) {
+                    kept = [];
+                    setTimeout(() => { const all = kept!; kept = null; for (const bytes of all) page.enqueue(bytes); }, still.ms);
+                }
                 if (!answer) return;
                 const { late } = this.options;
                 if (late && this.requests.length - 1 === late.request) {

@@ -18,6 +18,8 @@
         reads: 0,
         /** { read, ms }: that read is answered so much later, and what follows waits behind it. */
         late: null,
+        /** { read, ms }: from that read on the computer stands still so long, and then gets everything at once. */
+        still: null,
         /** From this read on, nothing answers although the wire returns what is sent: ignition off. */
         silentFrom: Infinity,
         /** The cable leaves the computer when this read is sent. */
@@ -61,6 +63,13 @@
             return;
         }
         sink?.bytes(bytes);
+        if (body[0] === 0x06 && car.still?.read === car.reads && sink) {
+            const { bytes: hand } = sink;
+            const mine = sink;
+            const kept = [];
+            mine.bytes = (b) => kept.push(b.slice());
+            setTimeout(() => { mine.bytes = hand; for (const b of kept) hand(b); }, car.still.ms);
+        }
         if (car.reads >= car.silentFrom) return;
         const delay = body[0] === 0x06 && car.late?.read === car.reads ? car.late.ms : car.answerMs;
         const to = sink;
