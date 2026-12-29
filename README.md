@@ -62,8 +62,9 @@ The XDFs and the factory calibrations are other people's, and are served to sign
 ## How it works
 
 - `packages/ds2-smg2`: memory layout, read-only link, PROBE. `packages/ds2-smg2-write`: composes write telegrams for the FLASH checks; the app has no path that sends them.
-- `packages/ds2-transport`: Web Serial and WebUSB (FTDI) byte transports and the choice between them.
-- `packages/ds2-core`: DS2 framing and timing, a vendored copy from [E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring). Fix it there, then copy.
+- `packages/ds2-transport`: the DS2 line settings, the choice between Web Serial and WebUSB (FTDI), and the trace.
+- `packages/mate`: the two cables and the link above them, which waits, repeats reads and keeps order. A copy of the `mate-tsunagi` repository: change it there, then copy with `scripts/vendor.mjs`.
+- `packages/ds2-smg2/src/ported/ds2-tool`: the parts of the telegrams that are ported from karter16's MSS54 DS2 Tool, kept apart from the app's own code.
 - `packages/xdf-engine`: TunerPro XDF parser, validator and codec. `packages/c166`: the disassembler.
 - `src/app/page.tsx`: the shell; the hub's face is derived from state. `src/lib/ownerApi.ts`: the one way to the API.
 - `functions/`: the gate (a copy of tsunagi-m3's, byte for byte) and the SYNC API; every query is by owner.
@@ -107,4 +108,4 @@ Kept on the device: the files you have held and their edits, and, on a device yo
 
 ## License and credits
 
-MIT ([LICENSE](LICENSE)). The XDF definitions are the **MS4X Dev Team**'s, supplied by Olza; the factory calibrations are BMW's. Neither is in this repository ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). The DS2 implementation in `ds2-core` rests on public information about BMW DS2 and on measurements from a real car. The app's CREDITS names the people it is built on.
+MIT ([LICENSE](LICENSE)), except the ported folder below. The XDF definitions are the **MS4X Dev Team**'s, supplied by Olza; the factory calibrations are BMW's. Neither is in this repository ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). `packages/ds2-smg2/src/ported/ds2-tool` is ported from **karter16**'s [MSS54 DS2 Tool](https://github.com/karter16/MSS54-DS2-Tool-Public) and is not covered by the MIT licence; to use it in a project of your own, ask karter16. The app's CREDITS names the people it is built on.

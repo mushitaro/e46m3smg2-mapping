@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.3.0, english c36e80482376 -->
+<!-- readme: reviewed 0.3.0, english df8819ca3668 -->
 
 BMW E46 M3 の SMG II 変速機 ECU（Siemens SMG2、software 510、DS2 `0x32`）の較正を車から読み出し、名前の付いた値として見せ、編集したものをファイルに書き出します。TSUNAGI///M の MAPPING のツールです。
 
@@ -62,8 +62,9 @@ XDF と工場較正は他の方のものなので、サインインした持ち�
 ## 仕組み
 
 - `packages/ds2-smg2`：メモリの配置、読み取り専用のリンク、PROBE。`packages/ds2-smg2-write`：FLASH の確認のために書き込みのテレグラムを組み立てます。送る経路はアプリにありません。
-- `packages/ds2-transport`：Web Serial と WebUSB（FTDI）の二つのトランスポートと、その選び方。
-- `packages/ds2-core`：DS2 のフレームとタイミング。[E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring) の複製です。直すのは向こうで、直したら写します。
+- `packages/ds2-transport`：DS2 の回線の設定、Web Serial と WebUSB（FTDI）の選び方、通信の記録。
+- `packages/mate`：二つのケーブルと、その上で待ち、読み取りを聞き直し、順番を守るリンク。`mate-tsunagi` リポジトリの複製です。直すのは向こうで、直したら `scripts/vendor.mjs` で写します。
+- `packages/ds2-smg2/src/ported/ds2-tool`：電文のうち、karter16 さんの MSS54 DS2 Tool から移した部分。アプリ独自のコードと分けて置いています。
 - `packages/xdf-engine`：TunerPro XDF のパーサ、検査、コーデック。`packages/c166`：逆アセンブラ。
 - `src/app/page.tsx`：シェル。ハブの面は状態から導きます。`src/lib/ownerApi.ts`：API への唯一の経路。
 - `functions/`：ゲート（tsunagi-m3 の正本のバイト単位の写し）と SYNC の API。問い合わせは全部、持ち主で絞ります。
@@ -107,4 +108,4 @@ npm run preview            # ACW 版をゲート・Functions・D1 込みで（50
 
 ## ライセンスとクレジット
 
-MIT（[LICENSE](LICENSE)）。XDF の定義は **MS4X Dev Team**（Olza 提供）のもの、工場較正は BMW のもので、どちらもこのリポジトリにはありません（[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）。`ds2-core` の DS2 の実装は、BMW DS2 の公開情報と実車の測定に基づきます。土台になった方々の名前は、アプリの CREDITS にあります。
+MIT（[LICENSE](LICENSE)）。ただし、下に書く移植したフォルダを除きます。XDF の定義は **MS4X Dev Team**（Olza 提供）のもの、工場較正は BMW のもので、どちらもこのリポジトリにはありません（[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）。`packages/ds2-smg2/src/ported/ds2-tool` は **karter16** さんの [MSS54 DS2 Tool](https://github.com/karter16/MSS54-DS2-Tool-Public) から移したもので、MIT の範囲に入りません。自分のプロジェクトで使いたい方は、karter16 さんに確認してください。土台になった方々の名前は、アプリの CREDITS にあります。

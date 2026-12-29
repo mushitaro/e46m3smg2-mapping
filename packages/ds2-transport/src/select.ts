@@ -11,17 +11,17 @@
  * only Bluetooth SPP": both objects are identical. The difference shows up as an empty chooser
  * after the user has already tapped through a permission prompt.
  *
- * So **Android is asked by name and routed to WebUSB.** This is the one place in the app that looks
- * at the platform rather than at a capability, and it has to be.
+ * So **Android is asked by name and routed to WebUSB.** `chooseCable` in @tsunagi/mate does
+ * the asking; this file adds the override and the words for the screen.
  *
  * A previous version preferred Web Serial wherever it existed, on the reasoning that it was "the
  * path with vehicle hours on it". That reasoning was about the DESKTOP path and does not transfer
  * to a phone. Do not re-derive it.
  */
 
-import { WebSerialTransport, type Ds2ByteTransport } from '@tsunagi/ds2-core';
+import { WebSerialCable, WebUsbFtdiCable, cableSupport, chooseCable, type CablePort } from '@tsunagi/mate';
 
-import { WebUsbFtdiTransport } from './webUsbFtdiTransport';
+import { DS2_LINE } from './line';
 
 /**
  * 'none' is a real answer, not an error: opening a `.bin` from disk stays fully usable with no
@@ -29,25 +29,8 @@ import { WebUsbFtdiTransport } from './webUsbFtdiTransport';
  */
 export type TransportKind = 'web-serial' | 'web-usb-ftdi' | 'none';
 
-function hasWebSerial(): boolean {
-    return typeof navigator !== 'undefined' && 'serial' in navigator;
-}
-
-function hasWebUsb(): boolean {
-    return typeof navigator !== 'undefined' && 'usb' in navigator;
-}
-
-/**
- * True on Android, the one platform where capability detection cannot decide for us.
- *
- * `userAgentData.platform` is Chromium's structured answer and is not subject to the UA-string
- * freezing games; the regex is the fallback for engines that do not expose it.
- */
 export function isAndroidPlatform(): boolean {
-    if (typeof navigator === 'undefined') return false;
-    const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
-    if (uaData?.platform) return uaData.platform === 'Android';
-    return /android/i.test(navigator.userAgent);
+    return cableSupport().android;
 }
 
 /**
@@ -62,12 +45,16 @@ export function detectTransportKind(): TransportKind {
     // "unsupported browser" notice into the exported HTML. Callers must resolve this after mount.
     if (typeof navigator === 'undefined' || typeof location === 'undefined') return 'none';
 
+    const support = cableSupport();
     const forced = new URLSearchParams(location.search).get('transport');
-    if (forced === 'webusb') return hasWebUsb() ? 'web-usb-ftdi' : 'none';
-    if (forced === 'webserial') return hasWebSerial() ? 'web-serial' : 'none';
+    if (forced === 'webusb') return support.webUsb ? 'web-usb-ftdi' : 'none';
+    if (forced === 'webserial') return support.webSerial ? 'web-serial' : 'none';
 
-    if (isAndroidPlatform()) return hasWebUsb() ? 'web-usb-ftdi' : 'none';
-    return hasWebSerial() ? 'web-serial' : 'none';
+    switch (chooseCable(support)) {
+        case 'webusb-ftdi': return 'web-usb-ftdi';
+        case 'web-serial': return 'web-serial';
+        case null: return 'none';
+    }
 }
 
 export interface TransportAvailability {
@@ -84,11 +71,12 @@ export function transportAvailability(): TransportAvailability {
     const forced = typeof location === 'undefined'
         ? null
         : new URLSearchParams(location.search).get('transport');
+    const support = cableSupport();
     return {
         kind: detectTransportKind(),
-        android: isAndroidPlatform(),
-        hasWebSerial: hasWebSerial(),
-        hasWebUsb: hasWebUsb(),
+        android: support.android,
+        hasWebSerial: support.webSerial,
+        hasWebUsb: support.webUsb,
         forced,
     };
 }
@@ -117,17 +105,17 @@ export function describeTransport(a: TransportAvailability): string {
 }
 
 /**
- * Build the transport this browser can actually use.
+ * Build the cable this browser can actually use.
  *
  * Detection happens HERE rather than being passed in, so the decision is made at connect time — a
  * phone that gains an OTG adapter between page load and the first tap does not need a reload.
  */
-export function createDs2Transport(): Ds2ByteTransport {
+export function createCable(): CablePort {
     switch (detectTransportKind()) {
         case 'web-serial':
-            return new WebSerialTransport();
+            return new WebSerialCable(DS2_LINE);
         case 'web-usb-ftdi':
-            return new WebUsbFtdiTransport();
+            return new WebUsbFtdiCable(DS2_LINE);
         default:
             throw new Error(describeTransport(transportAvailability()));
     }

@@ -33,7 +33,7 @@
  *
  *    `npm run build && wrangler pages deploy out` looks like it cannot deploy a failed build, and
  *    in a shell it usually cannot. What it does not survive is a pipe: `npm run build | grep …`
- *    reports GREP's status, so a build that aborted on the `ds2-core` drift gate scrolled past as
+ *    reports GREP's status, so a build that aborted on the vendored-copy gate scrolled past as
  *    "no output" and the deploy went ahead with whatever `out/` happened to hold. Measured: the
  *    site was served a build two commits old while the console showed a successful deploy. So the
  *    check is not "did the build command succeed" but "do the bytes in `out/` belong to the source

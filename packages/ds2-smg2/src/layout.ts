@@ -11,10 +11,10 @@
  * you the SHAPE of a request reliably and its FIELD VALUES not at all.
  */
 
-import { Ds2Address, Ds2Control } from '@tsunagi/ds2-core';
+import { Ds2Control } from './ported/ds2-tool/frame';
 
-/** DS2 address of the gearbox ECU. Defined in ds2-core; re-exported so callers need one import. */
-export const SMG2_ADDRESS = Ds2Address.SMG;
+/** DS2 address of the gearbox ECU. */
+export const SMG2_ADDRESS = 0x32;
 
 /**
  * The calibration window the MS4X "Siemens SMG2 510" definition describes, as offsets in the

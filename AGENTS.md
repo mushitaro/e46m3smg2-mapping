@@ -35,8 +35,14 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
 
 - **読み取りと書き込みはパッケージで分かれている。**`@tsunagi/ds2-smg2` は読むだけで、
   書き込みは `@tsunagi/ds2-smg2-write` にしか無い。前者に書き込みを足さない。
-- `@tsunagi/ds2-core` は fork ではなく**複製**。`scripts/verify-ds2-core-sync.mjs` が
-  上流（E46M3-Diagnosis）とのハッシュ差でビルドを落とす。直すのは上流側。
+- `packages/mate`（ケーブルと、一往復ずつ運ぶリンク）は `mushitaro/mate-tsunagi` の**複製**。ここで編集しない。向こうを直して
+  `node scripts/vendor.mjs --update mate <clone>`。版の記録は `packages/VENDOR.json` 一つで、違えばビルドが落ちる。
+- karter16 さんの MSS54 DS2 Tool から移した部品は `packages/ds2-smg2/src/ported/ds2-tool` にだけ置く（電文の枠と
+  チェックサム、命令と状態の番号、メモリ読み取りの中身）。根の MIT の範囲の外で、使いたい人は karter16 さん本人に確認する。
+  足すときは、その README に一行足す。外へ写すと `npm run verify:ported` でビルドが落ちる。
+- 待ち時間と聞き直しの数は `packages/ds2-smg2/src/link.ts` の `TIMING` と `STEPS` 一か所。SMG II に送ってよい命令も同じファイルの
+  `readOnly` が決め、リンクは送るたびに（聞き直し・目印・生存確認も）そこを通る。答えの見分けと目印は `protocol.ts`。
+- 普段の電文と時間は、載せ替える前と同じに保つ（`docs/link.md`）。
 - `scripts/deploy.mjs` は `out/sw.js` の `SOURCE_ID` が現在のソースと一致しなければ拒む。
   この砦を迂回しない。
 - `src/components/ui.tsx` がこの系で最も揃ったプリミティブ集。新しい部品はここに足す。

@@ -6,22 +6,15 @@
  * removing one from `FORBIDDEN_CONTROLS`, fails the build rather than throwing on a car. A
  * constant that is only checked when it is used gets checked after the erase.
  *
- * Retry policy follows the rule the reference stack learned the hard way: **retry the transport
- * failure, never the semantic one.** Concretely, `send` asks again after timeouts and echo
- * faults, and every check on what came back happens OUTSIDE that call. A read is idempotent so
- * re-sending it is correct; nothing here is not. Before asking again it makes sure that no answer
- * to an earlier request is still on its way (`settle`).
+ * Three parts, each with one job: the cable and the link (waiting, repeating, the order of things)
+ * are `@tsunagi/mate`; the telegrams and what counts as an answer are `protocol.ts`; what is asked
+ * for, and what must never be sent, is here. The link repeats a read when the line failed and never
+ * when the ECU said no.
  */
 
-import {
-    buildReadMemoryPayload,
-    Ds2Control,
-    Ds2Error,
-    Ds2Link,
-    isPositiveResponse,
-    type Ds2Frame,
-} from '@tsunagi/ds2-core';
+import { Link, LinkError, type CablePort, type Gate, type LinkEvent, type Peer, type Steps, type Timing } from '@tsunagi/mate';
 
+import { classifyEchoMismatch } from './echo';
 import {
     ALLOWED_CONTROLS,
     CALIBRATION_WINDOW,
@@ -31,16 +24,44 @@ import {
     READ_CHUNK_CANDIDATES,
     SMG2_ADDRESS,
 } from './layout';
+import { Ds2Control } from './ported/ds2-tool/frame';
+import { buildReadMemoryPayload } from './ported/ds2-tool/memory';
+import { ds2Framing, smg2Peer } from './protocol';
 
-export interface Smg2Identity {
-    /** BMW Zusammenbaunummer, e.g. "7843260". */
-    readonly zbNumber: string;
-    readonly hardwareNumber: string;
-    readonly softwareNumber: string;
-    /** The raw response, kept because a parse we get wrong should not destroy the evidence. */
-    readonly rawIdent: Uint8Array;
-    readonly rawManufacturerData: Uint8Array | null;
-}
+/**
+ * The waits this app has always used on a vehicle. Requests follow each other without a rest: a gap
+ * of up to 40 ms was swept on the car and changed nothing, at the price of its length per telegram.
+ */
+const TIMING: Timing = {
+    answerMs: 2000,
+    restMs: 0,
+    // A busy ECU is working. It is asked 13 times more, without using up a try.
+    busy: { everyMs: 150, forMs: 1950 },
+};
+const STEPS: Steps = {
+    againAfterMs: 300,
+    // Longer after a line fault, and longer every round: the line needs real silence to come back.
+    faultRestMs: 400,
+    faultRounds: 3,
+    settleMs: 30,
+    quietMs: 150,
+    quietRounds: 8,
+    resumeMs: 100,
+    source: 'measured on a vehicle with the DS2 link this app used before Mate (docs/link.md)',
+};
+const TRIES = 3;
+const BAUD_RATE = 9600;
+
+/** Every send of the link passes here, repeats, markers and keep-alives included. */
+const readOnly: Gate = (_peer, body) => {
+    const control = body[0];
+    const forbidden = FORBIDDEN_CONTROLS.get(control);
+    if (forbidden) return { refused: `refusing to send ${forbidden}: this tool has no write path` };
+    if (!ALLOWED_CONTROLS.has(control)) {
+        return { refused: `control 0x${control.toString(16)} is not on the SMG II read-only allow list` };
+    }
+    return 'read';
+};
 
 export interface ReadProgress {
     readonly bytesDone: number;
@@ -116,24 +137,17 @@ export class Smg2ReadError extends Error {
 export interface Smg2LinkOptions {
     /** Override the read chunk. Normally left alone: the ECU is asked instead. */
     readonly chunkSize?: number;
-    /** Called before each request so the caller can time or trace it. */
-    readonly onExchange?: (control: number, payloadLength: number) => void;
+    /** What the link had to deal with: a repeat, a silent ECU. */
+    readonly onEvent?: (event: LinkEvent) => void;
 }
 
-/** Pause before asking again, times the attempt number. The same as `Ds2Timings.retryDelayMs`. */
-const RESEND_PAUSE_MS = 300;
-/** How many short reads `settle` tries. Each one that meets a late answer uses up a round. */
-const SETTLE_ROUNDS = 6;
-/** Rest between the short read and the request, in case the ECU is not listening straight away. */
-const AFTER_SETTLE_MS = 60;
-/** What a late answer looks like when it lands where an echo or another answer belongs. */
-const LATE_ANSWER_CODES: ReadonlySet<string> = new Set([
-    'ECHO_MISMATCH', 'ADDRESS_MISMATCH', 'FRAME_LENGTH_INVALID', 'CHECKSUM_MISMATCH',
-]);
-
 export class Smg2ReadLink {
-    private readonly link: Ds2Link;
+    private readonly cable: CablePort;
+    private readonly link: Link;
+    private readonly peer: Peer = smg2Peer(TIMING);
     private readonly options: Smg2LinkOptions;
+    /** Requests that were sent again since the cable was connected. */
+    private repeats = 0;
     /** null until the ECU has answered; never guessed from a constant. */
     private negotiatedChunk: number | null = null;
     /**
@@ -145,21 +159,35 @@ export class Smg2ReadLink {
      * ever set is a trap for the operation after the one it was meant for.
      */
     private aborted = false;
-    /** Requests sent again since this link was made. */
-    private resent = 0;
-    /** An answer to an earlier request may still be on its way. */
-    private answerOwed = false;
-    private settleCount = 0;
+    private keepingAlive = false;
 
-    constructor(link: Ds2Link, options: Smg2LinkOptions = {}) {
-        if (link.address !== SMG2_ADDRESS) {
-            throw new Error(
-                `Smg2ReadLink was given a link addressed to 0x${link.address.toString(16)}; ` +
-                `it must be 0x${SMG2_ADDRESS.toString(16)} (SMG II). Talking to the DME with the ` +
-                `gearbox's memory map would read the wrong bytes and call them a gearbox dump.`);
-        }
-        this.link = link;
+    constructor(cable: CablePort, options: Smg2LinkOptions = {}) {
+        this.cable = cable;
         this.options = options;
+        // Without `writeRuns` this link cannot change a device, whatever the gate says.
+        this.link = new Link({
+            cable,
+            baudRate: BAUD_RATE,
+            // One wire for both directions: whatever is sent comes back first.
+            returnsOwnBytes: true,
+            steps: STEPS,
+            gate: readOnly,
+            readTries: TRIES,
+            onEvent: (event) => {
+                if (event.kind === 'repeat') this.repeats++;
+                options.onEvent?.(event);
+            },
+        });
+    }
+
+    /** There is no handshake on DS2: open the cable and ask. Call it from a click. */
+    connect(): Promise<void> {
+        return this.cable.connect();
+    }
+
+    async disconnect(): Promise<void> {
+        this.link.close();
+        await this.cable.disconnect();
     }
 
     /**
@@ -180,63 +208,48 @@ export class Smg2ReadLink {
         return this.negotiatedChunk;
     }
 
-    /** The one place a control byte reaches the wire. Everything below goes through it. */
-    private async send(control: number, payload: Uint8Array = new Uint8Array(0), attempts = 3): Promise<Ds2Frame> {
-        const forbidden = FORBIDDEN_CONTROLS.get(control);
-        if (forbidden) {
-            throw new Error(`refusing to send ${forbidden}: this tool has no write path`);
+    /**
+     * Tells the ECU that the tester is still there. Never throws, and nothing should branch on the
+     * result: it is a heartbeat, and the next real request reports the state of the link.
+     */
+    async keepAlive(): Promise<boolean> {
+        if (this.keepingAlive) return false;
+        this.keepingAlive = true;
+        try {
+            await this.link.read(this.peer, Uint8Array.of(Ds2Control.KEEP_ALIVE), { tries: 1 });
+            return true;
+        } catch {
+            return false;
+        } finally {
+            this.keepingAlive = false;
         }
-        if (!ALLOWED_CONTROLS.has(control)) {
-            throw new Error(`control 0x${control.toString(16)} is not on the SMG II read-only allow list`);
-        }
-        this.options.onExchange?.(control, payload.length);
-        let lastError: unknown;
-        for (let attempt = 1; attempt <= attempts; attempt++) {
-            if (attempt > 1) this.resent++;
-            try {
-                if (this.answerOwed && control === Ds2Control.READ_MEMORY) {
-                    await this.settle(payload);
-                    await new Promise(done => setTimeout(done, AFTER_SETTLE_MS));
-                }
-                return await this.link.exchangeWithRetry(control, payload, { attempts: 1, tolerateBusy: true });
-            } catch (error) {
-                lastError = error;
-                this.answerOwed = true;
-                if (attempt < attempts) await new Promise(done => setTimeout(done, RESEND_PAUSE_MS * attempt));
-            }
-        }
-        throw lastError;
     }
 
     /**
-     * Make sure no answer to an earlier request is still coming.
-     *
-     * A memory answer does not say which address it is for. So a request that was given up on, and
-     * answered late, would hand its bytes to the next request of the same length. A few bytes are
-     * read at the same address, with another length each time: once an answer of that length
-     * comes, everything asked before it has been answered. Nothing is sent unless a request failed.
+     * The one place a request leaves this class, the keep-alive aside. Returns the data after the
+     * status byte. `count` is how many bytes of data the request asked for, where it says so.
      */
-    private async settle(request: Uint8Array): Promise<void> {
-        for (let round = 0; round < SETTLE_ROUNDS; round++) {
-            const probe = request.slice();
-            const asked = probe[probe.length - 1];
-            let count = 3 + (this.settleCount++ % 8);
-            if (count === asked) count = 3 + (this.settleCount++ % 8);
-            probe[probe.length - 1] = count;
-            try {
-                const frame = await this.link.exchangeWithRetry(
-                    Ds2Control.READ_MEMORY, probe, { attempts: 1, tolerateBusy: true });
-                if (!isPositiveResponse(frame) || frame.payload.length === count) {
-                    this.answerOwed = false;
-                    return;
-                }
-            } catch (error) {
-                // Bytes that do not fit are the late answer itself. Silence is a failure.
-                if (!(error instanceof Ds2Error) || !LATE_ANSWER_CODES.has(error.code)) throw error;
+    private async ask(body: Uint8Array, what: string, count?: number): Promise<Uint8Array> {
+        try {
+            return (await this.link.read(this.peer, body)).subarray(1);
+        } catch (error) {
+            if (!(error instanceof LinkError)) throw error;
+            // The ECU received the request and declined it. Which status it gave is the finding.
+            if (error.reply?.length) {
+                throw new Error(`${what} answered DS2 status 0x${error.reply[0].toString(16)}`, { cause: error });
             }
-            await new Promise(done => setTimeout(done, RESEND_PAUSE_MS));
+            const came = error.code === 'broken-answer' && error.received ? ds2Framing.examine(error.received, SMG2_ADDRESS) : null;
+            if (count !== undefined && came?.kind === 'frame') {
+                throw new Error(`asked for ${count} byte(s) and got ${came.frame.body.length - 1}. A short answer is not a short read: ` +
+                    'the offsets after it would be wrong and the dump would look complete.', { cause: error });
+            }
+            // A damaged line and a stale answer need opposite advice, and the bytes tell which it was.
+            if (error.code === 'not-returned' && error.received) {
+                const { verdict } = classifyEchoMismatch(ds2Framing.encode(SMG2_ADDRESS, body), error.received, SMG2_ADDRESS);
+                throw new Error(`${error.message}: ${verdict}`, { cause: error });
+            }
+            throw error;
         }
-        throw new Error('the SMG II kept answering earlier requests');
     }
 
     /**
@@ -280,25 +293,16 @@ export class Smg2ReadLink {
         return this.negotiatedChunk;
     }
 
-    /** One read-memory exchange. Returns the payload bytes, or throws with what came back. */
-    async readBlock(segment: number, address: number, count: number): Promise<Uint8Array> {
-        const frame = await this.send(
-            Ds2Control.READ_MEMORY, buildReadMemoryPayload(segment, address, count));
-
-        // Validation lives here, outside the retry. A negative response means the ECU received
-        // the request and declined it; re-sending would paper over that and report success.
-        if (!isPositiveResponse(frame)) {
-            throw new Error(
-                `read of ${count} byte(s) at segment 0x${segment.toString(16)} ` +
-                `address 0x${address.toString(16)} answered DS2 status ` +
-                `0x${frame.controlOrStatus.toString(16)}`);
-        }
-        if (frame.payload.length !== count) {
-            throw new Error(
-                `asked for ${count} byte(s) and got ${frame.payload.length}. A short answer is not a ` +
-                `short read: the offsets after it would be wrong and the dump would look complete.`);
-        }
-        return frame.payload;
+    /**
+     * One read-memory exchange. Resolves with exactly `count` bytes: an answer of another length is
+     * not taken for this read. A short answer is not a short read — the offsets after it would be
+     * wrong and the dump would look complete.
+     */
+    readBlock(segment: number, address: number, count: number): Promise<Uint8Array> {
+        return this.ask(
+            Uint8Array.of(Ds2Control.READ_MEMORY, ...buildReadMemoryPayload(segment, address, count)),
+            `read of ${count} byte(s) at segment 0x${segment.toString(16)} address 0x${address.toString(16)}`,
+            count);
     }
 
     /**
@@ -322,8 +326,8 @@ export class Smg2ReadLink {
 
         let bytesDone = 0;
         let exchanges = 0;
-        const resentBefore = this.resent;
-        const retriesSoFar = () => this.resent - resentBefore;
+        const repeatsBefore = this.repeats;
+        const retriesSoFar = () => this.repeats - repeatsBefore;
 
         while (bytesDone < length) {
             if (this.aborted) {
@@ -388,19 +392,15 @@ export class Smg2ReadLink {
     }
 
     /**
-     * Manufacturer data (DS2 0x53). Returns the raw frame payload.
+     * Manufacturer data (DS2 0x53). Returns the raw data.
      *
      * The SGBD describes this as returning the FEP area start plus the addresses of the BMW
      * assembly number, the Siemens hardware number, the SG software number and the serial. Those
      * addresses are the cheapest independent check on any address-space theory, which is why this
      * is read before anything else and kept raw.
      */
-    async readManufacturerData(): Promise<Uint8Array> {
-        const frame = await this.send(0x53);
-        if (!isPositiveResponse(frame)) {
-            throw new Error(`manufacturer data read answered DS2 status 0x${frame.controlOrStatus.toString(16)}`);
-        }
-        return frame.payload;
+    readManufacturerData(): Promise<Uint8Array> {
+        return this.ask(Uint8Array.of(0x53), 'manufacturer data read');
     }
 }
 
