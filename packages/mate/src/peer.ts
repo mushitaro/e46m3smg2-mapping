@@ -176,9 +176,45 @@ export async function* readAhead(talk: Talk, bodies: Iterable<Uint8Array>, optio
     }
 }
 
+/**
+ * The steps around one kind of request, where they differ from the link's `Steps`. What is left
+ * out is as the link has it. An app has operations that are asked each in their own way: a value
+ * that is polled has no time for a pause before its second try, and a long read does not clear a
+ * clean line before every piece. Like `Steps` it says where it is on record.
+ */
+export interface OwnSteps {
+    /** The pause before the request is asked again, times the number of the try that failed. 0 for none. */
+    readonly againAfterMs?: number;
+    /** That pause when the receiver holds a fault. 0 for none. */
+    readonly faultRestMs?: number;
+    /**
+     * When the line is cleared before a try. `every-try` is the link's way. `after-a-failure`
+     * leaves the first try as the line is. `when-waiting` clears only when bytes are waiting or
+     * the receiver holds a fault.
+     */
+    readonly clear?: 'every-try' | 'after-a-failure' | 'when-waiting';
+    /**
+     * When the pause before sending (`Steps.settleMs`) is taken. `after-trouble` is the link's
+     * way: on a later try, and when there was something to clear.
+     */
+    readonly settle?: 'after-trouble' | 'always' | 'never';
+    /**
+     * What is done about a receiver that holds a fault. `until-quiet` is the link's way: started
+     * again and given silence, longer every round. `started-again` starts it again, pauses for
+     * `Steps.resumeMs`, and leaves it at that.
+     */
+    readonly afterFault?: 'until-quiet' | 'started-again';
+    /** False leaves the line as it is when the last try failed. The link clears it once more. */
+    readonly clearAtEnd?: boolean;
+    /** Where this way of asking is on record. */
+    readonly source: string;
+}
+
 export interface ReadOptions {
     /** How many times to send it in all before giving up. The link's `readTries` by default. */
     readonly tries?: number;
+    /** For a kind of request that is asked in a way of its own. */
+    readonly steps?: OwnSteps;
     /** For a request that is known to take longer than the device's `answerMs`. */
     readonly answerMs?: number;
     /** Sends it without running the device's `prepare` first. */
@@ -201,15 +237,21 @@ export interface ReadOptions {
  */
 export interface WriteTalk {
     /** For what may be asked twice. Repeated like `Talk.read`; the gate must call it a read. */
-    read(body: Uint8Array, options?: Pick<ReadOptions, 'tries' | 'answerMs'>): Promise<Uint8Array>;
+    read(body: Uint8Array, options?: Pick<ReadOptions, 'tries' | 'answerMs' | 'steps'>): Promise<Uint8Array>;
     /**
      * Puts the message on the wire one time, whatever happens then, and says what came back. It
      * rejects only when the message never left: no permit, the gate said no, the cable was gone
      * before the first byte.
      *
-     * `answerMs` is how long to wait for this answer. There is no default.
+     * `answerMs` is how long to wait for this answer. There is no default. `steps` is for a message
+     * that is cleared for in a way of its own; of its pauses none is used, as nothing is repeated.
+     *
+     * Sending the same bytes again after `unknown` is the run's decision, never the link's: the
+     * permit is asked again, and the link sends what it is given. An answer that then comes may be
+     * the late answer to the first copy. Where the device does not answer later than a time that is
+     * on record, its `Timing.forgetMs` says so, and the first copy is over when that time has passed.
      */
-    sendOnce(body: Uint8Array, options: { readonly answerMs: number }): Promise<Sent>;
+    sendOnce(body: Uint8Array, options: { readonly answerMs: number; readonly steps?: OwnSteps }): Promise<Sent>;
     /**
      * Changes the speed of this side only. It resolves when the next byte will leave at the new
      * speed and rejects when the cable did not take it. What the device has to be told before, and

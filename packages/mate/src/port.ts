@@ -20,6 +20,13 @@ export interface CablePort {
      */
     take(count: number, timeoutMs: number): Promise<Uint8Array>;
 
+    /**
+     * Ends the `take` that is waiting now, as if its time were over: it rejects with `timeout`, and
+     * what has arrived stays queued. The link uses it to let go of a wait of its own when something
+     * must go first. Absent on a port that cannot; such a wait is then seen to its end.
+     */
+    endWait?(): void;
+
     /** Bytes that have arrived and nobody has taken yet. */
     readonly queued: number;
     /**
@@ -59,7 +66,13 @@ export interface CablePort {
     observe(observer: CableObserver | null): void;
 }
 
-export type CableKind = 'web-serial' | 'webusb-ftdi';
+/** The cables this package brings. */
+export type BuiltInCableKind = 'web-serial' | 'webusb-ftdi';
+/**
+ * A cable an app makes for itself, over a radio for example, says its own kind. The link asks no
+ * cable what kind it is: whatever has the shape of `CablePort` is carried the same way.
+ */
+export type CableKind = BuiltInCableKind | (string & {});
 
 /** How the wire is set. There is no default: the app knows its protocol, this package does not. */
 export interface LineSettings {

@@ -10,7 +10,7 @@
  * to the repeat, because a write must not be followed by a silent clean-up and a second try.
  */
 import { LinkError, type LinkErrorCode, type Outcome } from './linkError.ts';
-import type { Frame, Peer } from './peer.ts';
+import type { Frame, OwnSteps, Peer } from './peer.ts';
 import { CableError, isLineFault, type CablePort } from './port.ts';
 
 /**
@@ -57,11 +57,19 @@ export interface AskOptions {
      * throws `SteppedAside`, and whoever asked asks again afterwards.
      */
     readonly yields?: boolean;
+    /**
+     * When the time of this try is over, where a marker went in front of the request: the answer
+     * has to begin by then. Without it the answer has the device's time to begin, from when the
+     * request is out.
+     */
+    readonly until?: number;
 }
 
 export interface RepeatOptions extends AskOptions {
     /** How often it is sent in all. 1 for what must not be sent twice. */
     readonly tries: number;
+    /** Where this request is cleared for, paused for or settled for in a way of its own. */
+    readonly steps?: OwnSteps;
     /** A busy device is asked again on its own count (`Timing.busy`) instead of failing the try. */
     readonly askWhileBusy?: boolean;
     /**
@@ -112,6 +120,15 @@ const MOST_OPEN = 256;
 /** These say something about the line, not about the request, so asking again can help. */
 const WORTH_REPEATING: ReadonlySet<LinkErrorCode> = new Set(['no-answer', 'cut-short', 'broken-answer', 'not-returned', 'line-disturbed']);
 
+/** Why these steps cannot be used, or null. */
+export function ownStepsProblem(own: OwnSteps): string | null {
+    if (typeof own.source !== 'string' || own.source.trim() === '') return 'The steps of a request need a source';
+    for (const ms of [own.againAfterMs, own.faultRestMs]) {
+        if (ms !== undefined && !(Number.isFinite(ms) && ms >= 0)) return 'A pause is a number of milliseconds, 0 or more';
+    }
+    return null;
+}
+
 /** Thrown by an exchange that gave way before it sent anything (`AskOptions.yields`). */
 export class SteppedAside extends LinkError {
     constructor() {
@@ -145,6 +162,8 @@ export class Exchanges {
     /** When the last exchange ended, whoever it was with. */
     private heardAt = -Infinity;
     private aside = false;
+    /** True while a wait may be ended by `makeWay`: the wait for a marker's answer to begin, for a request that yields. */
+    private endable = false;
     private wake: (() => void) | null = null;
 
     constructor(cable: CablePort, steps: Steps, options: ExchangesOptions = { returnsOwnBytes: true }) {
@@ -190,13 +209,20 @@ export class Exchanges {
             this.watch?.sent(this.returns);
 
             let worksUntil = Infinity;
+            // One wait for the answer to begin, as today. Late answers to other requests that
+            // are thrown away in between do not start it again: a try takes no longer than it
+            // does today, however much the device still has to say.
+            let beginBy = Math.min(now() + answerMs, options.until ?? Infinity);
             for (;;) {
-                const { frame, bytes } = await this.takeMessage(peer, answerMs);
+                const { frame, bytes } = await this.takeMessage(peer, answerMs, Math.max(0, beginBy - now()));
                 // "Working on it, the answer follows": where the device's timing allows for that,
                 // the request stays open and the next message is waited for.
                 if (peer.timing.busy && peer.judge(body, frame) === 'wait') {
                     if (worksUntil === Infinity) worksUntil = now() + peer.timing.busy.forMs;
-                    if (now() < worksUntil) continue;
+                    if (now() < worksUntil) {
+                        beginBy = now() + answerMs;
+                        continue;
+                    }
                 }
                 let certain = alone;
                 if (alone) this.drop(peer, mine);
@@ -236,10 +262,18 @@ export class Exchanges {
      * write goes out: onto a line that was cleared if it had to be, one time, and cleared behind it
      * when it failed. What an answer means is judged outside, but for one thing: an answer that
      * the device's own `judge` calls unrelated to the request is not handed over.
+     *
+     * `options.steps` changes when the line is cleared and how long the pauses are, for a kind of
+     * request that an app asks in a way of its own. The order stays, and so does what is kept of
+     * requests without an answer.
      */
     async repeated(peer: Peer, body: Uint8Array, mayGo: (request: Uint8Array) => void, options: RepeatOptions): Promise<Reply> {
         const yields = options.yields === true;
         const ask = {};
+        const own = options.steps;
+        const clearWhen = own?.clear ?? 'every-try';
+        const settleWhen = own?.settle ?? 'after-trouble';
+        const lightly = own?.afterFault === 'started-again';
         // Before the first try: a request that is kept back is not paused for and cleared for.
         if (options.before) options.before();
         else mayGo(peer.framing.encode(peer.address, body));
@@ -253,17 +287,22 @@ export class Exchanges {
                 // Clearing costs nothing on a clean line. The pause after it is for a line that
                 // was disturbed, so a clean first try does not pay it.
                 const dirty = this.cable.fault !== null || this.cable.queued > 0;
-                await this.clear(peer);
-                if (attempt > 1 || dirty) await this.pause(this.steps.settleMs, yields);
+                if (clearWhen === 'every-try' || (clearWhen === 'after-a-failure' ? attempt > 1 : dirty)) await this.clear(peer, lightly);
+                if (settleWhen === 'always' || (settleWhen === 'after-trouble' && (attempt > 1 || dirty))) await this.pause(this.steps.settleMs, yields);
                 // Requests that got no answer may still get one, and an answer does not say which
                 // question it belongs to. Where a request from before this one is still open, a
                 // device that has a marker is asked it first. Where only earlier tries of this
                 // request are open, whatever comes answers it, and nothing more is sent than today.
+                let until: number | undefined;
                 if (options.marker !== false && peer.marker && this.owes(peer).some((entry) => entry.ask !== ask && !entry.marker)) {
                     if (yields && this.aside) throw new SteppedAside();
-                    await this.clearBehind(peer, body, options.answerMs ?? peer.timing.answerMs);
+                    // The marker and the request share the time one try has today.
+                    until = await this.clearBehind(peer, body, options.answerMs ?? peer.timing.answerMs, yields);
+                    if (now() >= until) {
+                        throw new LinkError('line-disturbed', `Earlier answers of ${peer.name} took the time of this try`, { outcome: 'not-sent' });
+                    }
                 }
-                let reply = await this.exchange(peer, body, mayGo, options, ask);
+                let reply = await this.exchange(peer, body, mayGo, until === undefined ? options : { ...options, until }, ask);
                 if (options.askWhileBusy) reply = await this.whileBusy(peer, body, reply, mayGo, options, ask);
                 if (peer.judge(body, reply) === 'unrelated') {
                     // Not an answer to this question, by the device's own measure. The right one may still come.
@@ -279,7 +318,7 @@ export class Exchanges {
                 if (attempt < options.tries) {
                     this.onRepeat?.(peer, e, attempt);
                     // Longer when the receiver holds a fault: the line needs real silence.
-                    const base = this.cable.fault !== null ? this.steps.faultRestMs : this.steps.againAfterMs;
+                    const base = this.cable.fault !== null ? (own?.faultRestMs ?? this.steps.faultRestMs) : (own?.againAfterMs ?? this.steps.againAfterMs);
                     await this.pause(base * attempt, yields);
                 }
             }
@@ -287,10 +326,12 @@ export class Exchanges {
 
         // Cleared once more, so that what comes next does not start out of step. A failure of
         // this does not replace the error that is reported.
-        try {
-            await this.clear(peer);
-        } catch {
-            /* the first error stands */
+        if (own?.clearAtEnd !== false) {
+            try {
+                await this.clear(peer, lightly);
+            } catch {
+                /* the first error stands */
+            }
         }
         throw lastError;
     }
@@ -323,12 +364,15 @@ export class Exchanges {
 
     /**
      * Asks an exchange that has nothing on the wire to give way: one that pauses before a try, or
-     * rests, or is about to send. One whose request is on the wire goes on until its answer or
-     * the end of its wait.
+     * rests, is about to send, or waits for the answer to a marker to begin. One whose own
+     * request is on the wire goes on until its answer or the end of its wait.
      */
     makeWay(): void {
         this.aside = true;
         this.wake?.();
+        // A wait of the link's own, for the answer to a marker that has not begun: nobody needs
+        // that answer now, and the marker stays in the books.
+        if (this.endable) this.cable.endWait?.();
     }
 
     /** Ends what `makeWay` began: what follows does not give way any more. */
@@ -356,14 +400,16 @@ export class Exchanges {
     /**
      * Sends the device's marker and throws away what arrives until its answer is here. The device
      * answers in the order it was asked, so everything it was asked before is over then, and the
-     * next answer can only belong to the next request. Each message has the time of one answer to
-     * begin. When no answer to a marker comes, this fails, and the request it stood in front of
+     * next answer can only belong to the next request. All of it has the time of one answer to
+     * begin, counted from when the marker goes out, and that moment plus that time is what this
+     * returns: the try the marker stands in front of takes no longer than a try takes today. When
+     * the marker's answer has not come by then, this fails, and the request it stood in front of
      * (`next`) is not sent.
      *
      * A marker that got no answer stays open like any request. Its answer may still come, also
      * after this is done: it is told by its form and thrown away wherever it arrives.
      */
-    private async clearBehind(peer: Peer, next: Uint8Array, answerMs: number): Promise<void> {
+    private async clearBehind(peer: Peer, next: Uint8Array, answerMs: number, yields: boolean): Promise<number> {
         const owed = this.owes(peer);
         // The marker must be told from the questions that are open and from the one that follows it.
         const questions = [...owed.filter((entry) => !entry.marker).map((entry) => entry.body), next];
@@ -374,6 +420,7 @@ export class Exchanges {
         const request = peer.framing.encode(peer.address, body);
         await this.rest(peer, false);
         this.watch?.began('marker', now());
+        const until = now() + answerMs;
         let answered = false;
         try {
             try {
@@ -389,7 +436,7 @@ export class Exchanges {
             this.watch?.sent(this.returns);
             for (;;) {
                 if (mayStillCome-- === 0) throw new LinkError('line-disturbed', `${peer.name} keeps sending, and none of it answers the marker`, { outcome: 'not-sent' });
-                const entry = this.settle(peer, (await this.takeMessage(peer, answerMs)).frame);
+                const entry = this.settle(peer, (await this.takeMessage(peer, answerMs, Math.max(0, until - now()), yields)).frame);
                 // A late answer to a request before the marker, or something nobody asked for. Nobody gets it.
                 if (!entry?.marker) this.counts.thrownAway++;
                 // A marker was answered: what was asked before it is over. A request that went out
@@ -397,7 +444,9 @@ export class Exchanges {
                 else if (!owed.some((open) => !open.marker)) break;
             }
             answered = true;
+            return until;
         } catch (e) {
+            if (e instanceof SteppedAside) throw e;
             // The request this stood in front of did not go out, whatever happened to the marker.
             if (e instanceof LinkError && e.outcome !== 'not-sent') throw new LinkError(e.code, e.message, { outcome: 'not-sent', cause: e, received: e.received, returned: e.returned ?? undefined });
             throw e;
@@ -415,8 +464,11 @@ export class Exchanges {
      * A message that came in its whole length and fails its check is still a message the device
      * sent. It was its answer to the oldest request that is open, so that request is over: the
      * repeat that follows is then asked with one request fewer behind it.
+     *
+     * Its first bytes have `beginMs` to arrive; once it has begun, each further part has `answerMs`.
+     * With `yields`, the wait for it to begin ends when something must go first (`makeWay`).
      */
-    private async takeMessage(peer: Peer, answerMs: number): Promise<{ frame: Frame; bytes: Uint8Array }> {
+    private async takeMessage(peer: Peer, answerMs: number, beginMs = answerMs, yields = false): Promise<{ frame: Frame; bytes: Uint8Array }> {
         let have: Uint8Array = new Uint8Array(0);
         let began = false;
         for (;;) {
@@ -428,7 +480,20 @@ export class Exchanges {
             }
             // The framing took what is here for the beginning of a message and says how long it is.
             began = have.length > 0;
-            have = join(have, await this.take(step.total - have.length, answerMs, have));
+            if (began || !yields) have = join(have, await this.take(step.total - have.length, began ? answerMs : beginMs, have));
+            else {
+                // Nothing of a message is here yet: this wait gives way to what must go first.
+                if (this.aside) throw new SteppedAside();
+                this.endable = true;
+                try {
+                    have = join(have, await this.take(step.total - have.length, beginMs, have));
+                } catch (e) {
+                    if (this.aside && e instanceof LinkError && e.code === 'no-answer') throw new SteppedAside();
+                    throw e;
+                } finally {
+                    this.endable = false;
+                }
+            }
         }
     }
 
@@ -494,8 +559,10 @@ export class Exchanges {
      * Makes the receiving side ready for a new try. A receiver that holds a fault is started again
      * and given silence; otherwise what is waiting is dropped. Nothing is sent, so it is safe
      * between the steps of a write. A cable that is gone is said to be gone at once.
+     *
+     * `lightly` starts a faulted receiver again and leaves it at that (`OwnSteps.afterFault`).
      */
-    async clear(peer?: Peer): Promise<void> {
+    async clear(peer?: Peer, lightly = false): Promise<void> {
         const fault = this.cable.fault;
         if (fault === null) {
             const dropped = this.cable.discard();
@@ -504,7 +571,8 @@ export class Exchanges {
         }
         if (!isLineFault(fault)) throw new LinkError('lost', fault.message, { outcome: 'not-sent', cause: fault });
         try {
-            await this.untilQuiet();
+            if (lightly) await this.cable.resume(this.steps.resumeMs);
+            else await this.untilQuiet();
         } catch (e) {
             throw this.translate(e, 'not-sent');
         }

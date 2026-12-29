@@ -42,6 +42,9 @@ export interface UsbInterfaceLike {
 export interface UsbLike {
     getDevices(): Promise<UsbDeviceLike[]>;
     requestDevice(options: { filters: { vendorId?: number }[] }): Promise<UsbDeviceLike>;
+    /** The browser says here that a device left the bus. Absent on a stand-in that has no events. */
+    addEventListener?(type: 'disconnect', listener: (event: { device: UsbDeviceLike }) => void): void;
+    removeEventListener?(type: 'disconnect', listener: (event: { device: UsbDeviceLike }) => void): void;
 }
 
 export function browserUsb(): UsbLike | undefined {

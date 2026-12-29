@@ -1,6 +1,6 @@
 import { browserSerial } from './browserSerial.ts';
 import { browserUsb } from './browserUsb.ts';
-import { CableError, type CableKind, type CablePort, type LineSettings } from './port.ts';
+import { CableError, type BuiltInCableKind, type CablePort, type LineSettings } from './port.ts';
 import { WebSerialCable } from './webSerialCable.ts';
 import { WebUsbFtdiCable } from './webUsbFtdiCable.ts';
 
@@ -21,12 +21,12 @@ export function cableSupport(): CableSupport {
  * Android is asked by name. Chrome there has Web Serial too, but it lists only Bluetooth ports, and
  * nothing in the API says so: the driver would see an empty chooser.
  */
-export function chooseCable(support: CableSupport = cableSupport()): CableKind | null {
+export function chooseCable(support: CableSupport = cableSupport()): BuiltInCableKind | null {
     if (support.android) return support.webUsb ? 'webusb-ftdi' : null;
     return support.webSerial ? 'web-serial' : null;
 }
 
-export function createCable(kind: CableKind | null, line: LineSettings): CablePort {
+export function createCable(kind: BuiltInCableKind | null, line: LineSettings): CablePort {
     switch (kind) {
         case 'web-serial':
             return new WebSerialCable(line);

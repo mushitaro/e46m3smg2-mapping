@@ -65,6 +65,10 @@ export class WebSerialCable implements CablePort {
         return this.inbox.take(count, timeoutMs);
     }
 
+    endWait(): void {
+        this.inbox.endWait();
+    }
+
     get queued(): number {
         return this.inbox.queued;
     }

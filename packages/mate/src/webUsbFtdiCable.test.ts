@@ -22,6 +22,12 @@ class FakeChip implements UsbDeviceLike {
     refuses = -1;
     /** Bytes the line returns for what was sent, as a K-line does. */
     returnsSent = false;
+    /** A line status that the next packet alone carries. */
+    statusOnce = 0;
+    transfers = 0;
+    /** How many times a transfer followed a pause of the loop: 1 while one loop runs without a stop. */
+    loopsSeen = 0;
+    private lastTransferAt = -Infinity;
     private waiting: number[] = [];
 
     async open() { this.opened = true; }
@@ -49,10 +55,15 @@ class FakeChip implements UsbDeviceLike {
         return { status: 'ok' as UsbStatus };
     }
     async transferIn(_: number, length: number) {
+        this.transfers++;
+        if (performance.now() - this.lastTransferAt > 3) this.loopsSeen++;
         await new Promise((r) => setTimeout(r, 1));
+        this.lastTransferAt = performance.now();
         if (this.unplugged) throw Object.assign(new Error('gone'), { name: 'NetworkError' });
         const out: number[] = [];
-        do out.push(1, this.status, ...this.waiting.splice(0, PACKET - 2));
+        const status = this.statusOnce || this.status;
+        this.statusOnce = 0;
+        do out.push(1, status, ...this.waiting.splice(0, PACKET - 2));
         while (this.waiting.length > 0 && out.length + PACKET <= length);
         return { data: new DataView(Uint8Array.from(out).buffer), status: 'ok' as UsbStatus };
     }
@@ -124,6 +135,56 @@ it('changes the baud rate while the device stays open', async () => {
     await cable.disconnect();
 });
 
+it('goes on receiving through a change of speed, drops what came at the old one, and forgives the one status that is old', async () => {
+    const { chip, cable } = setup();
+    await cable.connect();
+    await new Promise((r) => setTimeout(r, 5));
+    const transfersBefore = chip.transfers;
+    // Bytes at the old speed that the page already holds, and a framing error the chip noted while the speed changed.
+    chip.deliver([1, 2]);
+    await new Promise((r) => setTimeout(r, 5));
+    chip.statusOnce = 0x08;
+    await cable.changeBaudRate(125000);
+    expect(cable.queued).toBe(0);
+    chip.deliver([7]);
+    expect([...(await cable.take(1, 500))]).toEqual([7]);
+    expect(cable.fault).toBeNull();
+    // The loop that was running went on: the transfers were never interrupted and begun anew.
+    expect(chip.transfers).toBeGreaterThan(transfersBefore);
+    expect(chip.loopsSeen).toBe(1);
+    await cable.disconnect();
+});
+
+it('ends a wait when asked to, as a timeout would, and keeps what had arrived', async () => {
+    const { chip, cable } = setup();
+    await cable.connect();
+    chip.deliver([1]);
+    const waiting = cable.take(3, 5000);
+    await new Promise((r) => setTimeout(r, 10));
+    const startedAt = performance.now();
+    cable.endWait();
+    await expect(waiting).rejects.toMatchObject({ code: 'timeout' });
+    expect(performance.now() - startedAt).toBeLessThan(100);
+    expect(cable.queued).toBe(1);
+    // Nothing waits now: asking again does nothing, and the next take works.
+    cable.endWait();
+    chip.deliver([2, 3]);
+    expect([...(await cable.take(3, 500))]).toEqual([1, 2, 3]);
+    await cable.disconnect();
+});
+
+it('asks the chip for a latency only when it differs from the one it has', async () => {
+    const { chip, cable } = setup();
+    await cable.connect();
+    const asked = () => chip.requests.filter(([r]) => r === FtdiRequest.LATENCY_TIMER).map(([, v]) => v);
+    await cable.setLatency(16);
+    expect(asked()).toEqual([16]);
+    await cable.setLatency(4);
+    await cable.setLatency(4);
+    expect(asked()).toEqual([16, 4]);
+    await cable.disconnect();
+});
+
 it('reports a cable that was pulled out', async () => {
     const { chip, cable } = setup();
     await cable.connect();
@@ -185,4 +246,34 @@ it('still receives at the old baud rate when the chip refuses the new one', asyn
     chip.deliver([6]);
     expect([...(await cable.take(1, 500))]).toEqual([6]);
     await cable.disconnect();
+});
+
+it('takes the browser\'s word that the cable left the bus, and does not wait for a transfer to fail', async () => {
+    const chip = new FakeChip();
+    const other = new FakeChip();
+    const listeners = new Set<(event: { device: UsbDeviceLike }) => void>();
+    const usb: UsbLike = {
+        getDevices: async () => [chip],
+        requestDevice: async () => chip,
+        addEventListener: (_type, listener) => void listeners.add(listener),
+        removeEventListener: (_type, listener) => void listeners.delete(listener),
+    };
+    const cable = new WebUsbFtdiCable(LINE, { usb });
+    await cable.connect();
+    expect(listeners.size).toBe(1);
+
+    // Another device leaving is nobody's fault here.
+    listeners.forEach((listener) => listener({ device: other }));
+    expect(cable.fault).toBeNull();
+
+    const waiting = cable.take(4, 5000);
+    const askedAt = performance.now();
+    listeners.forEach((listener) => listener({ device: chip }));
+    await expect(waiting).rejects.toMatchObject({ code: 'receive-failed' });
+    expect(performance.now() - askedAt).toBeLessThan(100);
+    // The name a serial port gives to a cable that is gone: not a disturbed line, so nothing tries to clear it.
+    expect(cable.fault?.name).toBe('NetworkError');
+
+    await cable.disconnect();
+    expect(listeners.size).toBe(0);
 });

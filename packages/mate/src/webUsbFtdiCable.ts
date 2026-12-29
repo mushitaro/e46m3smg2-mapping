@@ -39,7 +39,27 @@ export class WebUsbFtdiCable implements CablePort {
     /** The chip being emptied by `discard`, which does not wait for it. */
     private emptying: Promise<void> = Promise.resolve();
     /** The running receive loop. A new object means a new loop; an old one stops when it notices. */
-    private loop: { finished: Promise<void> } | null = null;
+    private loop: { finished: Promise<void>; alive: boolean } | null = null;
+    /**
+     * The first status after the chip was emptied can describe the line as it was before: before
+     * this app opened it, or at the speed it had a moment ago. That one status is not taken for a fault.
+     */
+    private statusIsOld = false;
+    /** What the chip's latency timer was last set to, so that asking for the same again costs no request. */
+    private latencyMs = NaN;
+    /** Where the browser's word that a device left is listened for, while a device is open. */
+    private bus: UsbLike | null = null;
+    /**
+     * The browser says that the cable left the bus. Receiving stops with that as its cause at once,
+     * and does not wait for the transfer in flight to fail; the name is the one a serial port gives
+     * to a cable that is gone.
+     */
+    private readonly left = (event: { device: UsbDeviceLike }): void => {
+        if (event.device !== this.device) return;
+        const gone = new Error('The cable was unplugged');
+        gone.name = 'NetworkError';
+        this.inbox.fail(gone);
+    };
 
     constructor(line: LineSettings, options: WebUsbFtdiCableOptions = {}) {
         this.line = line;
@@ -62,6 +82,7 @@ export class WebUsbFtdiCable implements CablePort {
         const device = known ?? (await usb.requestDevice({ filters: [{ vendorId: FTDI_VENDOR_ID }] }));
 
         await this.openDevice(device);
+        this.listen(usb);
     }
 
     async reopen(): Promise<void> {
@@ -109,6 +130,7 @@ export class WebUsbFtdiCable implements CablePort {
     async disconnect(): Promise<void> {
         const device = this.device;
         this.device = null;
+        this.listen(null);
         await this.stopReceiving();
         this.inbox.reset();
         if (!device) return;
@@ -134,6 +156,10 @@ export class WebUsbFtdiCable implements CablePort {
 
     take(count: number, timeoutMs: number): Promise<Uint8Array> {
         return this.inbox.take(count, timeoutMs);
+    }
+
+    endWait(): void {
+        this.inbox.endWait();
     }
 
     get queued(): number {
@@ -162,26 +188,45 @@ export class WebUsbFtdiCable implements CablePort {
         }
     }
 
+    /**
+     * One request to the chip, while it stays open and goes on receiving: the loop is not stopped
+     * and started for it, which would cost up to one latency period at every change of speed.
+     */
     async changeBaudRate(baudRate: number): Promise<void> {
         this.connected();
         const divisor = requireDivisor(baudRate);
-        await this.stopReceiving();
         try {
             await this.control(FtdiRequest.BAUD_RATE, divisor.value, divisor.index);
             this.line = { ...this.line, baudRate };
             await this.emptyChip();
         } finally {
             // Also when the chip refused: the app still has the old rate to talk at.
-            this.startReceiving();
+            if (this.loop?.alive && this.inbox.fault === null) {
+                // What came at the old speed is not for anybody.
+                this.inbox.discard();
+                this.statusIsOld = true;
+            } else {
+                await this.stopReceiving();
+                this.startReceiving();
+            }
         }
     }
 
     async setLatency(ms: number): Promise<void> {
+        if (ms === this.latencyMs) return;
         await this.control(FtdiRequest.LATENCY_TIMER, ms);
+        this.latencyMs = ms;
     }
 
     observe(observer: CableObserver | null): void {
         this.inbox.observer = observer;
+    }
+
+    private listen(usb: UsbLike | null): void {
+        if (this.bus === usb) return;
+        this.bus?.removeEventListener?.('disconnect', this.left);
+        this.bus = usb;
+        usb?.addEventListener?.('disconnect', this.left);
     }
 
     private connected(): UsbDeviceLike {
@@ -196,7 +241,9 @@ export class WebUsbFtdiCable implements CablePort {
         await this.control(FtdiRequest.BAUD_RATE, divisor.value, divisor.index);
         await this.control(FtdiRequest.DATA_FORMAT, dataFormat(this.line));
         await this.control(FtdiRequest.FLOW_CONTROL, 0);
+        this.latencyMs = NaN;
         await this.control(FtdiRequest.LATENCY_TIMER, this.options.latencyMs ?? 16);
+        this.latencyMs = this.options.latencyMs ?? 16;
         await this.control(FtdiRequest.MODEM_CONTROL, modemControl(this.line));
         await this.emptyChip();
     }
@@ -223,11 +270,14 @@ export class WebUsbFtdiCable implements CablePort {
         // Disconnected while the caller waited for the chip.
         if (!device) return;
         this.inbox.reset();
-        const loop = { finished: Promise.resolve() };
+        this.statusIsOld = true;
+        const loop = { finished: Promise.resolve(), alive: true };
         this.loop = loop;
-        loop.finished = this.receive(device, () => this.loop === loop).catch((e: unknown) => {
-            if (this.loop === loop) this.inbox.fail(asError(e));
-        });
+        loop.finished = this.receive(device, () => this.loop === loop)
+            .catch((e: unknown) => {
+                if (this.loop === loop) this.inbox.fail(asError(e));
+            })
+            .finally(() => (loop.alive = false));
     }
 
     /**
@@ -244,8 +294,6 @@ export class WebUsbFtdiCable implements CablePort {
     /** One transfer at a time, so that the order of the bytes never depends on the browser. */
     private async receive(device: UsbDeviceLike, active: () => boolean): Promise<void> {
         const { input, packetSize } = this.route;
-        // The first status after a reset can describe the line as it was before this app opened it.
-        let first = true;
         while (active()) {
             const { data, status } = await device.transferIn(input, PACKETS_PER_TRANSFER * packetSize);
             if (!active()) return;
@@ -256,8 +304,8 @@ export class WebUsbFtdiCable implements CablePort {
             if (status === 'babble') throw new Error('The cable sent more than was asked for');
             if (!data) continue;
 
-            const { bytes, fault } = unpack(data, packetSize, first);
-            first = false;
+            const { bytes, fault } = unpack(data, packetSize, this.statusIsOld);
+            this.statusIsOld = false;
             // What arrived before the fault is good, and it comes first.
             this.inbox.push(bytes);
             if (fault) throw fault;

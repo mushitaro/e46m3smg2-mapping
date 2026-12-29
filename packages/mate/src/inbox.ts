@@ -18,6 +18,7 @@ export class Inbox {
     private size = 0;
     private failure: Error | null = null;
     private waiting: { count: number; wake: () => void } | null = null;
+    private ended = false;
 
     get queued(): number {
         return this.size;
@@ -87,8 +88,24 @@ export class Inbox {
             this.observer?.waitStarted?.(performance.now());
             await this.arrival(count, left);
             this.observer?.waitFinished?.(performance.now());
+            if (this.ended) {
+                this.ended = false;
+                if (this.size < count) {
+                    throw new CableError('timeout', `The wait was ended with ${this.size} of ${count} byte(s)`);
+                }
+            }
         }
         return this.shift(count);
+    }
+
+    /**
+     * Ends the `take` that is waiting now, as if its time were over. What has arrived stays
+     * queued. Nothing happens when no `take` waits.
+     */
+    endWait(): void {
+        if (!this.waiting) return;
+        this.ended = true;
+        this.waiting.wake();
     }
 
     private arrival(count: number, timeoutMs: number): Promise<void> {

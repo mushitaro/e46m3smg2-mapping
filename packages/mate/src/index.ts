@@ -1,6 +1,6 @@
 // The cable: bytes in, bytes out.
 export { CableError } from './port.ts';
-export type { CableErrorCode, CableKind, CableObserver, CablePort, LineSettings } from './port.ts';
+export type { BuiltInCableKind, CableErrorCode, CableKind, CableObserver, CablePort, LineSettings } from './port.ts';
 export { WebSerialCable, type WebSerialCableOptions } from './webSerialCable.ts';
 export { WebUsbFtdiCable, type WebUsbFtdiCableOptions } from './webUsbFtdiCable.ts';
 export { FTDI_VENDOR_ID } from './ftdiChip.ts';
@@ -9,7 +9,7 @@ export type { SerialLike, SerialPortLike } from './browserSerial.ts';
 export type { UsbDeviceLike, UsbInterfaceLike, UsbLike, UsbStatus } from './browserUsb.ts';
 
 // The seam: what a protocol hands to the link.
-export type { Frame, FrameStep, Framing, Judgement, Peer, ReadOptions, Talk, Timing } from './peer.ts';
+export type { Frame, FrameStep, Framing, Judgement, OwnSteps, Peer, ReadOptions, Talk, Timing } from './peer.ts';
 export { readAhead } from './peer.ts';
 // The types of a write run. What starts one is not exported here: see `writeRun.ts`.
 export type { Sent, UnknownReason, WriteRun, WriteTalk } from './peer.ts';

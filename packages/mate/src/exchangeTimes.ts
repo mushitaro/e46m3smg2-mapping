@@ -47,7 +47,17 @@ export interface ExchangeTimesReport {
     readonly all: TimesSummary;
     /** By the label the request brought, or else the name of the device. */
     readonly byLabel: Readonly<Record<string, TimesSummary>>;
+    /**
+     * For a few exchanges, the time from each arrival to the next: the first five, and five from
+     * the middle of the room. They show what a middle value cannot, such as whether the cable hands
+     * bytes over one by one or in bursts. `exchange` counts the kept exchanges from 0.
+     */
+    readonly arrivalGaps: readonly { readonly exchange: number; readonly label: string; readonly gapsMs: readonly number[] }[];
 }
+
+/** How many exchanges have their gaps kept at the start and again in the middle, and how many gaps of one. */
+const GAPS_OF = 5;
+const MOST_GAPS = 300;
 
 const PARTS = ['sendMs', 'returnDelayMs', 'requestWireMs', 'thinkMs', 'answerWireMs', 'waitingMs', 'arrivals', 'totalMs', 'betweenMs'] as const;
 
@@ -80,9 +90,14 @@ export class ExchangeTimes implements CableObserver {
     private waitStartAt = NaN;
     private waiting = 0;
     private arrivals = 0;
+    private readonly gaps = new Float64Array(MOST_GAPS);
+    private gapCount = 0;
+    private readonly middle: number;
+    private readonly arrivalGaps: { exchange: number; label: string; gapsMs: number[] }[] = [];
 
     constructor(room: number) {
         this.room = Math.max(0, Math.floor(room));
+        this.middle = Math.max(GAPS_OF, Math.floor(this.room / 2));
         this.lanes = PARTS.map(() => new Float64Array(this.room));
         this.labelOf = new Uint16Array(this.room);
         this.answered = new Uint8Array(this.room);
@@ -105,6 +120,7 @@ export class ExchangeTimes implements CableObserver {
         this.sendStartAt = this.sendEndAt = this.firstAt = this.lastAt = this.requestEndAt = this.answerStartAt = this.waitStartAt = NaN;
         this.waiting = 0;
         this.arrivals = 0;
+        this.gapCount = 0;
     }
 
     /** The request is out. `returns`: the wire gave all of it back, and what comes now is the answer. */
@@ -137,10 +153,14 @@ export class ExchangeTimes implements CableObserver {
         PARTS.forEach((part, lane) => (this.lanes[lane]![i] = values[part]));
         this.labelOf[i] = this.label;
         this.answered[i] = answered ? 1 : 0;
+        if (this.gapCount > 0) this.arrivalGaps.push({ exchange: i, label: this.labels[this.label]!, gapsMs: Array.from(this.gaps.subarray(0, this.gapCount)) });
     }
 
     arrived(at: number): void {
         if (!this.open || !this.keeping) return;
+        if (this.arrivals > 0 && this.gapCount < MOST_GAPS && (this.kept < GAPS_OF || (this.kept >= this.middle && this.kept < this.middle + GAPS_OF))) {
+            this.gaps[this.gapCount++] = at - this.lastAt;
+        }
         this.arrivals++;
         if (Number.isNaN(this.firstAt)) this.firstAt = at;
         if (this.returned && Number.isNaN(this.answerStartAt)) this.answerStartAt = at;
@@ -167,7 +187,7 @@ export class ExchangeTimes implements CableObserver {
     report(): ExchangeTimesReport {
         const byLabel: Record<string, TimesSummary> = {};
         this.labels.forEach((label, index) => (byLabel[label] = this.summary((i) => this.labelOf[i] === index)));
-        return { elapsedMs: performance.now() - this.startedAt, notKept: this.notKept, all: this.summary(() => true), byLabel };
+        return { elapsedMs: performance.now() - this.startedAt, notKept: this.notKept, all: this.summary(() => true), byLabel, arrivalGaps: this.arrivalGaps };
     }
 
     private summary(wanted: (index: number) => boolean): TimesSummary {

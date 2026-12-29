@@ -62,6 +62,7 @@ export class TracingCable implements CablePort {
     /** Only where the cable has them: the link asks whether they are there. */
     readonly reopen?: () => Promise<void>;
     readonly setLatency?: (ms: number) => Promise<void>;
+    readonly endWait?: () => void;
 
     private readonly inner: CablePort;
     private readonly headCap: number;
@@ -82,6 +83,7 @@ export class TracingCable implements CablePort {
         this.keepsLineOnBaudChange = inner.keepsLineOnBaudChange;
         if (inner.reopen) this.reopen = () => inner.reopen!();
         if (inner.setLatency) this.setLatency = (ms) => inner.setLatency!(ms);
+        if (inner.endWait) this.endWait = () => inner.endWait!();
         this.headCap = options.head ?? DEFAULT_HEAD;
         this.tailCap = options.tail ?? DEFAULT_TAIL;
     }

@@ -13,7 +13,7 @@ stay in the apps, where the notices name them. `scripts/check-boundary.mjs` keep
 | `browserSerial.ts` | The parts of the Web Serial specification that are called here. |
 | `browserUsb.ts` | The parts of the WebUSB specification that are called here. |
 | `webSerialCable.ts` | Written for this package, on the Web Serial API. |
-| `webUsbFtdiCable.ts` | Written for this package, on the WebUSB API. |
+| `webUsbFtdiCable.ts` | Written for this package, on the WebUSB API. Listening for the browser's `disconnect` event, changing the speed without stopping to receive, forgiving the one line status after the chip was emptied, and sending no request for a latency the chip already has follow the WebUSB cable of an app of the same operator, which is that app's own work. |
 | `ftdiChip.ts` | Numbers of the FTDI protocol, from the sources below. |
 | `chooseCable.ts` | Written for this package. |
 | `index.ts` | The list of exports. |
@@ -54,9 +54,11 @@ was not carried over; this one was designed again.
 | Latency timer 16 ms | The chip's default |
 | Receive buffer 4096 bytes | Web Serial's default of 255 is under 300 ms of traffic at 9600 baud |
 | `exchange.ts`: no number of its own for the steps (`Steps`) | The app gives every wait and count and says where it is on record. `Steps` without a source are refused |
+| `exchange.ts`: the choices of `OwnSteps` add no number | They say when the line is cleared and whether a pause of `Steps` is taken, for one kind of request. The choices are the ways an app of the same operator asks today for a value it reads once, a long read in pieces, and values it polls, as that app's own comparison describes them in words; its code was not read for this. The pauses an app gives with them need a source like `Steps` |
 | `exchange.ts`: no time after which a request without an answer counts as over | A device's `forgetMs` gives one. Without it the request stays open until a marker's answer, a new connection, or the app closes it |
 | `exchange.ts`: at most 256 open requests are remembered for a device | Chosen here. It bounds memory for a device that stays silent for hours; nothing waits on it |
 | `exchange.ts`: behind a marker, as many messages are listened for as requests are open, and 5 more | Chosen here: the marker's own answer and a margin of 4. Each is waited for as long as the device's `answerMs` |
+| `exchangeTimes.ts`: the gaps between arrivals are kept for 5 exchanges at the start and 5 in the middle, at most 300 gaps each | The counts of the stopwatch in an app of the same operator, which this one stands in for. They bound memory; nothing waits on them |
 | `rota.ts`: an item that fails pauses for 250 ms, doubling | Chosen here |
 
 The link has no timing of its own for a device. Answer time and rest come in with each `Peer`, and

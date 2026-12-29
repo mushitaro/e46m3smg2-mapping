@@ -1,10 +1,10 @@
 import { permitProblem, type Gate, type WritePermit } from './gate.ts';
 import { asError, quiet } from './inbox.ts';
-import { Exchanges, SteppedAside, type Steps } from './exchange.ts';
+import { Exchanges, ownStepsProblem, SteppedAside, type Steps } from './exchange.ts';
 import { ExchangeTimes, type ExchangeTimesReport } from './exchangeTimes.ts';
 import { LinkError, type LinkErrorCode } from './linkError.ts';
 import { Meter, type LinkStatistics } from './meter.ts';
-import { askedInARow, type Peer, type ReadOptions, type Sent, type Talk, type UnknownReason, type WriteRun, type WriteTalk } from './peer.ts';
+import { askedInARow, type OwnSteps, type Peer, type ReadOptions, type Sent, type Talk, type UnknownReason, type WriteRun, type WriteTalk } from './peer.ts';
 import { CableError, type CablePort } from './port.ts';
 import { runPermitProblem, type WriteRunPermit } from './writeRun.ts';
 
@@ -52,6 +52,8 @@ export interface WriteOptions {
     readonly signal?: AbortSignal;
     /** For a request that is known to take longer than the device's `answerMs`. */
     readonly answerMs?: number;
+    /** For a write that is cleared for in a way of its own. Nothing of it makes the link send twice. */
+    readonly steps?: OwnSteps;
 }
 
 export interface AtOnceOptions {
@@ -97,6 +99,7 @@ interface Job {
     readonly permit: WritePermit | null;
     readonly tries: number;
     readonly answerMs: number | undefined;
+    readonly steps?: OwnSteps;
     readonly label?: string;
     readonly signal: AbortSignal | undefined;
     /** The hold this job belongs to, or null. */
@@ -351,14 +354,14 @@ export class Link {
             read: (body, options = {}) =>
                 inTurn(leaving, () =>
                     this.perform({
-                        peer, body: body.slice(), permit: null, tries: options.tries ?? this.options.readTries, answerMs: options.answerMs,
+                        peer, body: body.slice(), permit: null, tries: options.tries ?? this.options.readTries, answerMs: options.answerMs, steps: usable(options.steps),
                         signal: leaving ? undefined : run.signal, holder: null, bare: true, unprepared: true, background: false, alone: true,
                         resolve: () => {}, reject: () => {},
                     }),
                 ),
             sendOnce: (body, options) =>
                 inTurn(leaving, async () => {
-                    const sent = await this.once(peer, body.slice(), options?.answerMs, permit, leaving ? undefined : run.signal);
+                    const sent = await this.once(peer, body.slice(), options?.answerMs, usable(options?.steps), permit, leaving ? undefined : run.signal);
                     if (sent.kind === 'unknown' && sent.reason === 'lost') lost = true;
                     return sent;
                 }),
@@ -414,7 +417,7 @@ export class Link {
     }
 
     /** One message, one time. Rejects only when it is known that it never left. */
-    private async once(peer: Peer, body: Uint8Array, answerMs: number, permit: WriteRunPermit, signal: AbortSignal | undefined): Promise<Sent> {
+    private async once(peer: Peer, body: Uint8Array, answerMs: number, steps: OwnSteps | undefined, permit: WriteRunPermit, signal: AbortSignal | undefined): Promise<Sent> {
         if (!Number.isFinite(answerMs) || answerMs <= 0) throw new Error('sendOnce needs answerMs: how long to wait for this answer');
         const mayGo = () => {
             if (this.closed) throw new LinkError('closed', 'The link was closed');
@@ -425,7 +428,7 @@ export class Link {
         };
         try {
             // One try: onto a line that was cleared if it had to be, and cleared behind it when it failed.
-            const reply = await this.exchanges.repeated(peer, body, mayGo, { tries: 1, answerMs, marker: false, before: mayGo });
+            const reply = await this.exchanges.repeated(peer, body, mayGo, { tries: 1, answerMs, steps, marker: false, before: mayGo });
             if (!reply.certain) {
                 // No marker inside a run, so the link cannot rule the earlier answer out. It says so and does not guess.
                 this.meter.failed('line-disturbed');
@@ -507,13 +510,15 @@ export class Link {
         return state;
     }
 
-    private enqueue(peer: Peer, body: Uint8Array, permit: WritePermit | null, options: ReadOptions, holder: object | null, background: boolean): Promise<Uint8Array> {
+    private enqueue(peer: Peer, body: Uint8Array, permit: WritePermit | null, options: ReadOptions & WriteOptions, holder: object | null, background: boolean): Promise<Uint8Array> {
         return new Promise((resolve, reject) => {
             if (this.closed) return reject(new LinkError('closed', 'The link was closed'));
             if (holder !== null && holder !== this.holder) return reject(new LinkError('closed', 'This hold has ended'));
             const tries = permit ? 1 : (options.tries ?? this.options.readTries);
+            const problem = options.steps ? ownStepsProblem(options.steps) : null;
+            if (problem) return reject(new TypeError(problem));
             const job: Job = {
-                peer, body: body.slice(), permit, tries, answerMs: options.answerMs, label: options.label, signal: options.signal,
+                peer, body: body.slice(), permit, tries, answerMs: options.answerMs, steps: options.steps, label: options.label, signal: options.signal,
                 holder, bare: false, unprepared: options.unprepared === true, background, alone: false, resolve, reject,
             };
             (holder ? this.held : background ? this.background : this.urgent).push(job);
@@ -633,6 +638,7 @@ export class Link {
                 const reply = await this.exchanges.repeated(peer, job.body, () => this.check(job, true), {
                     tries: job.tries,
                     answerMs: job.answerMs,
+                    steps: job.steps,
                     label: job.label,
                     yields: !job.bare && !job.alone,
                     askWhileBusy: !write,
@@ -675,7 +681,7 @@ export class Link {
     /** One read for `prepare` and the keep-alive, in the turn that is already running. */
     private bareRead(peer: Peer, body: Uint8Array, options: ReadOptions): Promise<Uint8Array> {
         return this.perform({
-            peer, body: body.slice(), permit: null, tries: options.tries ?? this.options.readTries, answerMs: options.answerMs, label: options.label, signal: options.signal,
+            peer, body: body.slice(), permit: null, tries: options.tries ?? this.options.readTries, answerMs: options.answerMs, steps: usable(options.steps), label: options.label, signal: options.signal,
             holder: null, bare: true, unprepared: true, background: false, alone: this.alone,
             resolve: () => {}, reject: () => {},
         });
@@ -790,4 +796,11 @@ export class Link {
         // Not a line problem: a mistake in a protocol or here. It must not be repeated or hidden.
         throw asError(e);
     }
+}
+
+/** The steps of a request as they were given, or a `TypeError` that says what is wrong with them. */
+function usable(steps: OwnSteps | undefined): OwnSteps | undefined {
+    const problem = steps ? ownStepsProblem(steps) : null;
+    if (problem) throw new TypeError(problem);
+    return steps;
 }
