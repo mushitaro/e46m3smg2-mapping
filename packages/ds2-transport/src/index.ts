@@ -6,9 +6,9 @@
  */
 
 export { FTDI_VENDOR_ID } from '@tsunagi/mate';
-export { CableTransport, DS2_LINE } from './cableTransport';
+export { DS2_LINE, ds2Wire } from './line';
 export {
-    createDs2Transport,
+    createCable,
     describeTransport,
     detectTransportKind,
     isAndroidPlatform,
@@ -17,9 +17,9 @@ export {
     type TransportKind,
 } from './select';
 export {
-    TracingTransport,
+    TracingCable,
     formatTrace,
     type TraceEntry,
     type TraceSnapshot,
     type TracingOptions,
-} from './tracingTransport';
+} from './tracingCable';

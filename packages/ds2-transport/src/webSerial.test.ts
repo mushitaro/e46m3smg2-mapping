@@ -1,52 +1,75 @@
 /**
- * The desktop path: the simulated SMG II behind the real `WebSerialCable`, `Ds2Link` and
+ * The desktop path: the simulated SMG II behind the real `WebSerialCable`, the tracing around it and
  * `Smg2ReadLink`. The phone path is in webUsbFtdi.test.ts.
  */
 import { expect, it } from 'vitest';
 
-import { Ds2Address, Ds2Link, simulatedPort, type LinkTiming } from '@tsunagi/ds2-core';
-import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
+import { SimulatedSmg2, Smg2ReadLink, accepted, memoryRequest, type Scripted, type Smg2LinkOptions } from '@tsunagi/ds2-smg2';
 import { WebSerialCable } from '@tsunagi/mate';
 
-import { CableTransport, DS2_LINE } from './cableTransport';
+import { DS2_LINE, ds2Wire } from './line';
+import { TracingCable, formatTrace } from './tracingCable';
 
 const image = Uint8Array.from({ length: 0x80000 }, (_, i) => (i * 31 + (i >> 8)) & 0xff);
 
-async function connect(script: Parameters<typeof simulatedPort>[0]['script'] = [], timing?: LinkTiming) {
-    const { port, requestPort } = simulatedPort({
-        address: Ds2Address.SMG,
+async function connect(script: Scripted[] = [], options: Smg2LinkOptions = {}) {
+    const port = new SimulatedSmg2({
         script,
-        respond: ({ payload: [, a2, a1, a0, count] }) => {
-            const address = (a2 << 16) | (a1 << 8) | a0;
-            return { payload: image.subarray(address, address + count) };
+        answer: (request) => {
+            const memory = memoryRequest(request);
+            return accepted(memory ? image.subarray(memory.address, memory.address + memory.count) : []);
         },
     });
-    const transport = new CableTransport(new WebSerialCable(DS2_LINE, { requestPort }));
-    const link = new Ds2Link(transport, { address: Ds2Address.SMG, timing, timings: { responseTimeoutMs: 100 } });
-    await link.connect();
-    return { port, link };
+    const cable = new TracingCable(new WebSerialCable(DS2_LINE, { requestPort: async () => port }));
+    const smg2 = new Smg2ReadLink(cable, { wire: { ...ds2Wire('web-serial'), deliveryMs: 0 }, ...options });
+    await smg2.connect();
+    return { port, cable, smg2 };
 }
 
 it('opens at 9600 8E1 and reads the calibration window byte for byte', async () => {
-    const { port, link } = await connect();
-    expect(port.opens[0]).toMatchObject({ baudRate: 9600, dataBits: 8, parity: 'even', stopBits: 1 });
-    const result = await new Smg2ReadLink(link, { chunkSize: 120 }).readCalibrationWindow(0, 0x32000);
+    const { port, smg2 } = await connect([], { chunkSize: 120 });
+    expect(port.opened[0]).toMatchObject({ baudRate: 9600, dataBits: 8, parity: 'even', stopBits: 1 });
+    const result = await smg2.readCalibrationWindow(0, 0x32000);
     expect(result.exchanges).toBe(205);
     expect(result.bytes).toEqual(image.slice(0x32000, 0x38000));
-    await link.disconnect();
+    await smg2.disconnect();
+}, 20_000);
+
+it('records one entry for what was sent, what the wire returned, and what the ECU said', async () => {
+    const { cable, smg2 } = await connect();
+    await smg2.readBlock(0, 0x32000, 4);
+    const { entries, txBytes, rxBytes, dropped } = cable.snapshot();
+    const request = '32 09 06 00 03 20 00 04 1a';
+    expect(entries.map(({ dir, hex }) => [dir, hex])).toEqual([
+        ['tx', request],
+        ['rx', request],
+        ['rx', expect.stringMatching(/^32 08 a0( [0-9a-f]{2}){5}$/)],
+    ]);
+    expect([txBytes, rxBytes, dropped]).toEqual([9, 17, 0]);
+    await smg2.disconnect();
 });
 
-it('asks again when an answer does not come', async () => {
-    const { port, link } = await connect([{ kind: 'silent' }]);
-    const block = await new Smg2ReadLink(link).readBlock(0, 0x32000, 16);
-    expect(block).toEqual(image.slice(0x32000, 0x32010));
-    expect(port.trace.map((t) => t.behavior)).toEqual(['silent', 'respond']);
+it('says in the trace what the link made of a silence', async () => {
+    const { port, cable, smg2 } = await connect(['silence'], {
+        onEvent: (event) => { if (event.kind === 'repeat') cable.note(event.after); },
+    });
+    expect(await smg2.readBlock(0, 0x32000, 16)).toEqual(image.slice(0x32000, 0x32010));
+    expect(port.requests).toHaveLength(2);
+    expect(formatTrace(cable.snapshot())).toContain('!! no-answer');
+    await smg2.disconnect();
 });
 
-it('tells the link when bytes moved', async () => {
-    const seen = new Set<string>();
-    const timing = new Proxy({}, { get: (_, name) => () => void seen.add(String(name)) }) as LinkTiming;
-    const { link } = await connect([], timing);
-    await new Smg2ReadLink(link).readBlock(0, 0x32000, 16);
-    expect([...seen]).toEqual(expect.arrayContaining(['rx', 'writeStart', 'writeEnd']));
+it('keeps the beginning and the end of a long session and counts what is missing', async () => {
+    const { smg2, cable, port } = await connect();
+    const short = new TracingCable(new WebSerialCable(DS2_LINE, { requestPort: async () => port }), { head: 3, tail: 3 });
+    await smg2.disconnect();
+    const again = new Smg2ReadLink(short, { wire: { ...ds2Wire('web-serial'), deliveryMs: 0 } });
+    await again.connect();
+    for (let i = 0; i < 4; i++) await again.readBlock(0, 0x32000 + i, 1);
+    expect(cable.snapshot().entries).toHaveLength(0);
+    const { entries, dropped } = short.snapshot();
+    expect(dropped).toBe(6);
+    expect(entries).toHaveLength(6);
+    expect(entries[3].hex).toMatch(/03 20 03 01/);
+    await again.disconnect();
 });

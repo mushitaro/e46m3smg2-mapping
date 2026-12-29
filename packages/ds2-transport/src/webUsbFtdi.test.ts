@@ -2,7 +2,7 @@
  * The mobile path, driven end to end against a simulated FTDI chip.
  *
  * A fake `UsbDeviceLike` behaving like an FT232R with a DS2 slave behind it, with the REAL
- * `WebUsbFtdiCable`, `Ds2Link` and `Smg2ReadLink` on top. If a phone reads a different 24 KiB
+ * `WebUsbFtdiCable`, Mate's `Link` and `Smg2ReadLink` on top. If a phone reads a different 24 KiB
  * than a laptop does, it is because of something in this file's subject matter, and a mock of the
  * transport would prove nothing about any of it.
  *
@@ -13,19 +13,14 @@
 
 import { describe, expect, it, vi, afterEach } from 'vitest';
 
-import {
-    Ds2Address,
-    Ds2Control,
-    Ds2Link,
-    buildDs2Frame,
-    parseDs2Frame,
-    type Ds2Frame,
-} from '@tsunagi/ds2-core';
-import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
+import { Smg2ReadLink, accepted, memoryRequest } from '@tsunagi/ds2-smg2';
 
 import { WebUsbFtdiCable, type UsbDeviceLike, type UsbStatus } from '@tsunagi/mate';
 
-import { CableTransport, DS2_LINE } from './cableTransport';
+import { ds2Framing } from 'ds2-next/ds2/framing.ts';
+
+import { DS2_LINE } from './line';
+import { createCable } from './select';
 
 type UsbConfiguration = NonNullable<UsbDeviceLike['configuration']>;
 type UsbInTransferResult = { data?: DataView; status?: UsbStatus };
@@ -50,7 +45,7 @@ class FakeFtdi implements UsbDeviceLike {
     private rx: number[] = [];
     private lineStatus = 0;
 
-    constructor(private readonly respond: (request: Ds2Frame) => Uint8Array | null) {}
+    constructor(private readonly respond: (request: Uint8Array) => Uint8Array) {}
 
     async open(): Promise<void> { this.opened = true; }
     async close(): Promise<void> { this.opened = false; }
@@ -84,10 +79,10 @@ class FakeFtdi implements UsbDeviceLike {
             : new Uint8Array(data as ArrayBuffer);
         this.requests.push(Uint8Array.from(bytes));
         this.rx.push(...bytes); // the K-line echoes everything transmitted
-        const frame = parseDs2Frame(bytes);
-        if (frame) {
-            const payload = this.respond(frame);
-            if (payload) this.rx.push(...buildDs2Frame(frame.address, 0xa0, payload));
+        const step = ds2Framing.examine(bytes);
+        if (step.kind === 'frame') {
+            const { address, body } = step.frame;
+            this.rx.push(...ds2Framing.encode(address, this.respond(body)));
         }
         return { bytesWritten: bytes.length, status: 'ok' };
     }
@@ -125,16 +120,15 @@ function makeImage(): Uint8Array {
 }
 
 function memoryResponder(image: Uint8Array) {
-    return (request: Ds2Frame): Uint8Array | null => {
-        if (request.controlOrStatus !== Ds2Control.READ_MEMORY) return new Uint8Array(0);
-        const [, a2, a1, a0, count] = request.payload;
-        const address = (a2 << 16) | (a1 << 8) | a0;
-        return Uint8Array.from(image.subarray(address, address + count));
+    return (request: Uint8Array): Uint8Array => {
+        const memory = memoryRequest(request);
+        return accepted(memory ? image.subarray(memory.address, memory.address + memory.count) : []);
     };
 }
 
 /** `WebUsbFtdiCable.connect()` reaches for `navigator.usb`, so the fake is installed there. */
 function installUsb(device: FakeFtdi) {
+    vi.stubGlobal('location', { search: '' });
     vi.stubGlobal('navigator', {
         userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140',
         usb: {
@@ -146,16 +140,12 @@ function installUsb(device: FakeFtdi) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function connect(device: FakeFtdi) {
+async function connect(device: FakeFtdi, chunkSize?: number) {
     installUsb(device);
-    const cable = new WebUsbFtdiCable(DS2_LINE);
-    const transport = new CableTransport(cable);
-    const link = new Ds2Link(transport, {
-        address: Ds2Address.SMG,
-        timings: { responseTimeoutMs: 500 },
-    });
-    await link.connect();
-    return { cable, transport, link };
+    const cable = createCable();
+    const smg2 = new Smg2ReadLink(cable, { chunkSize });
+    await smg2.connect();
+    return { cable, smg2 };
 }
 
 describe('chip setup', () => {
@@ -170,7 +160,7 @@ describe('chip setup', () => {
         // 8 data bits, even parity, 1 stop. 8N1 would be 0x0008 and would make every DS2 frame a
         // framing error.
         expect(byRequest(0x04).map(c => c.value)).toEqual([0x0208]);
-        expect(byRequest(0x09).map(c => c.value)).toEqual([16]);
+        expect(byRequest(0x09).map(c => c.value)).toEqual([2]);
 
         // Order matters: the reset clears modem-control state, so DTR/RTS must come after it.
         const resetIndex = device.control.findIndex(c => c.request === 0x00 && c.value === 0);
@@ -205,8 +195,7 @@ describe('status-byte stripping', () => {
     it('reads a DS2 exchange whose response spans many bulk packets', async () => {
         const image = makeImage();
         const device = new FakeFtdi(memoryResponder(image));
-        const { link } = await connect(device);
-        const smg2 = new Smg2ReadLink(link, { chunkSize: 64 });
+        const { smg2 } = await connect(device, 64);
 
         // 64 payload bytes at a packet size of 8 means 6 usable bytes per packet: the response is
         // spread over ~12 packets and every one carries an interior status header.
@@ -217,33 +206,28 @@ describe('status-byte stripping', () => {
     it('reads the whole calibration window byte-exactly over WebUSB', async () => {
         const image = makeImage();
         const device = new FakeFtdi(memoryResponder(image));
-        const { link } = await connect(device);
-        const smg2 = new Smg2ReadLink(link, { chunkSize: 120 });
+        const { smg2 } = await connect(device, 120);
 
         const result = await smg2.readCalibrationWindow(0x00, 0x32000);
 
         expect(result.bytes).toHaveLength(0x6000);
         expect(Array.from(result.bytes)).toEqual(Array.from(image.subarray(0x32000, 0x38000)));
         expect(result.exchanges).toBe(205);
-        const controls = device.requests.map(r => parseDs2Frame(r)?.controlOrStatus);
-        expect(new Set(controls)).toEqual(new Set([Ds2Control.READ_MEMORY]));
+        expect(new Set(device.requests.map(r => r[2]))).toEqual(new Set([0x06]));
     }, 30_000);
 });
 
 describe('line faults', () => {
-    it('surfaces a parity error under the name Web Serial uses', async () => {
+    it('says that the line is disturbed when a parity error does not go away', async () => {
         const image = makeImage();
         const device = new FakeFtdi(memoryResponder(image));
-        const { link, transport } = await connect(device);
-        const smg2 = new Smg2ReadLink(link, { chunkSize: 32 });
+        const { smg2 } = await connect(device, 32);
 
         // One clean read first: the very first status header after a reset reports the pre-existing
         // line state and is skipped by design, so a fault raised before it would be swallowed.
         await smg2.readBlock(0x00, 0x32000, 32);
 
         device.raiseLineStatus(0x04); // LSR parity
-        await expect(smg2.readBlock(0x00, 0x32000, 32)).rejects.toThrow();
-        expect(transport.hasReadError()).toBe(true);
-        expect(transport.peekReadError()?.name).toBe('ParityError');
+        await expect(smg2.readBlock(0x00, 0x32000, 32)).rejects.toMatchObject({ code: 'line-disturbed' });
     }, 20_000);
 });

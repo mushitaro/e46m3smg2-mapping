@@ -12,7 +12,7 @@
  *
  * The order is the whole point:
  *
- *   1. verify the vendored ds2-core has not drifted
+ *   1. verify that the copies in packages/ (VENDOR.json) were not edited
  *   2. hash the SOURCE  -> `NEXT_PUBLIC_BUILD_ID`, inlined by the bundler
  *   3. `next build`
  *   4. `brand-preview.mjs out <variant>` — only with --variant: rewrites names, icons, app-variant,
@@ -83,8 +83,7 @@ if (VARIANT) {
     }
 }
 
-run('node', ['scripts/verify-ds2-core-sync.mjs']);
-run('node', ['scripts/verify-mate-sync.mjs']);
+run('node', ['scripts/vendor.mjs']);
 
 const buildId = capture('node', ['scripts/build-id.mjs']);
 // The guard the release skill asks for: a stamp that silently comes back empty is the same bug as

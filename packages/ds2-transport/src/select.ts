@@ -19,10 +19,9 @@
  * to a phone. Do not re-derive it.
  */
 
-import type { Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { WebSerialCable, WebUsbFtdiCable, cableSupport, chooseCable } from '@tsunagi/mate';
+import { WebSerialCable, WebUsbFtdiCable, cableSupport, chooseCable, type CablePort } from '@tsunagi/mate';
 
-import { CableTransport, DS2_LINE } from './cableTransport';
+import { CABLE_HOLDS_MS, DS2_LINE } from './line';
 
 /**
  * 'none' is a real answer, not an error: opening a `.bin` from disk stays fully usable with no
@@ -106,17 +105,17 @@ export function describeTransport(a: TransportAvailability): string {
 }
 
 /**
- * Build the transport this browser can actually use.
+ * Build the cable this browser can actually use.
  *
  * Detection happens HERE rather than being passed in, so the decision is made at connect time — a
  * phone that gains an OTG adapter between page load and the first tap does not need a reload.
  */
-export function createDs2Transport(): Ds2ByteTransport {
+export function createCable(): CablePort {
     switch (detectTransportKind()) {
         case 'web-serial':
-            return new CableTransport(new WebSerialCable(DS2_LINE));
+            return new WebSerialCable(DS2_LINE);
         case 'web-usb-ftdi':
-            return new CableTransport(new WebUsbFtdiCable(DS2_LINE));
+            return new WebUsbFtdiCable(DS2_LINE, { latencyMs: CABLE_HOLDS_MS['webusb-ftdi'] });
         default:
             throw new Error(describeTransport(transportAvailability()));
     }

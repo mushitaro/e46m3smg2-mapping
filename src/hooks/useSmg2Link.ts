@@ -12,11 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
-    Ds2Address,
-    Ds2Link,
-    type Ds2ByteTransport,
-} from '@tsunagi/ds2-core';
-import {
     CALIBRATION_WINDOW,
     Smg2ReadError,
     Smg2ReadLink,
@@ -30,12 +25,11 @@ import {
     type ReadResult,
 } from '@tsunagi/ds2-smg2';
 
-import { WebSerialCable } from '@tsunagi/mate';
+import { WebSerialCable, type LinkEvent } from '@tsunagi/mate';
 import {
-    CableTransport,
     DS2_LINE,
-    TracingTransport,
-    createDs2Transport,
+    TracingCable,
+    createCable,
     describeTransport,
     transportAvailability,
     type TraceSnapshot,
@@ -43,7 +37,7 @@ import {
     type TransportKind as RouteKind,
 } from '@tsunagi/ds2-transport';
 
-import { practiceRequestPort } from '@/lib/practiceEcu';
+import { PRACTICE_WIRE, practiceRequestPort } from '@/lib/practiceEcu';
 
 /**
  * Only states of the connection itself.
@@ -137,7 +131,15 @@ export interface Smg2LinkApi extends Smg2LinkState {
     traceSnapshot(): TraceSnapshot | null;
 }
 
-const KEEP_ALIVE_INTERVAL_MS = 2000;
+/** How a fault reads in the trace. The trace shows bytes; this says what the link made of them. */
+function traceNote(event: LinkEvent): string {
+    switch (event.kind) {
+        case 'repeat': return `${event.after}, asking again (${event.attempt})`;
+        case 'silent': return `${event.peer} is silent`;
+        case 'rest-raised': return `rest between requests raised from ${event.fromMs} to ${event.toMs} ms`;
+        default: return event.kind;
+    }
+}
 
 export function useSmg2Link(): Smg2LinkApi {
     const [state, setState] = useState<Smg2LinkState>({
@@ -159,16 +161,14 @@ export function useSmg2Link(): Smg2LinkApi {
         lastFailure: null,
     });
 
-    const linkRef = useRef<Ds2Link | null>(null);
     const smg2Ref = useRef<Smg2ReadLink | null>(null);
-    const transportRef = useRef<Ds2ByteTransport | null>(null);
     /**
-     * The tracing decorator, kept separately from the transport it wraps.
+     * The tracing decorator, kept separately from the link that uses it.
      *
      * Held across the whole session rather than per-operation: a fault that only shows up on the
      * third read is not visible in a trace that starts at the third read.
      */
-    const traceRef = useRef<TracingTransport | null>(null);
+    const traceRef = useRef<TracingCable | null>(null);
     /**
      * A synchronous mirror of the phase.
      *
@@ -198,19 +198,6 @@ export function useSmg2Link(): Smg2LinkApi {
         }));
     }, []);
 
-    // Keep-alive. Only while genuinely idle on a connection: the command gate would serialise it
-    // anyway, but sending one behind a read just adds an exchange to a queue that is already the
-    // slowest thing in the app.
-    useEffect(() => {
-        if (state.phase !== 'connected') return;
-        const timer = setInterval(() => {
-            const link = linkRef.current;
-            if (!link || phaseRef.current !== 'connected') return;
-            void link.keepAlive().catch(() => { /* a failed keep-alive surfaces on the next command */ });
-        }, KEEP_ALIVE_INTERVAL_MS);
-        return () => clearInterval(timer);
-    }, [state.phase]);
-
     const connect = useCallback(async (requested: ConnectMode | 'auto') => {
         if (phaseRef.current !== 'disconnected') return;
 
@@ -229,19 +216,18 @@ export function useSmg2Link(): Smg2LinkApi {
         try {
             if (kind === 'none') throw new Error(describeTransport(available));
 
-            // One decision, one place. `createDs2Transport` builds Web Serial or the FTDI/WebUSB
-            // backend from the same rule the UI reports — so the route the screen names is the route
-            // that runs. Practice puts ds2-core's simulated port behind the same Web Serial
-            // cable, which is what makes it exercise the real buffering rather than a mock.
-            const base: Ds2ByteTransport = practice
-                ? new CableTransport(new WebSerialCable(DS2_LINE, { requestPort: practiceRequestPort().requestPort }))
-                : createDs2Transport();
+            // One decision, one place. `createCable` builds Web Serial or the FTDI/WebUSB backend
+            // from the same rule the UI reports — so the route the screen names is the route that
+            // runs. Practice puts the simulated port behind the same Web Serial cable, which is
+            // what makes it exercise the real buffering rather than a mock.
+            const cable = practice
+                ? new WebSerialCable(DS2_LINE, { requestPort: practiceRequestPort().requestPort })
+                : createCable();
             // Wrapped so every byte the link writes and reads is recorded. It sits between the link
             // and the backend, so a phone's trace and a laptop's trace are produced by one code path
             // and are directly comparable.
-            const traced = new TracingTransport(base);
+            const traced = new TracingCable(cable);
             traceRef.current = traced;
-            const transport: Ds2ByteTransport = traced;
 
             if (practice) {
                 append('PRACTICE: simulated SMG II. The bytes it returns are invented.');
@@ -251,14 +237,15 @@ export function useSmg2Link(): Smg2LinkApi {
                 append('Web Serial. Pick the K+DCAN cable’s COM port when the chooser opens.');
             }
 
-            const link = new Ds2Link(transport, { address: Ds2Address.SMG });
-            await link.connect();
+            const smg2 = new Smg2ReadLink(traced, {
+                onEvent: (event) => traced.note(traceNote(event)),
+                ...(practice && { wire: PRACTICE_WIRE }),
+            });
+            await smg2.connect();
 
-            transportRef.current = transport;
-            linkRef.current = link;
-            smg2Ref.current = new Smg2ReadLink(link);
+            smg2Ref.current = smg2;
             setPhase('connected');
-            append(`connected to DS2 0x${Ds2Address.SMG.toString(16)} (SMG II) at 9600 8E1 ` +
+            append(`connected to DS2 0x32 (SMG II) at 9600 8E1 ` +
                 `via ${kind === 'web-usb-ftdi' ? 'WebUSB/FTDI'
                     : kind === 'practice' ? 'the practice device' : 'Web Serial'}`);
         } catch (error) {
@@ -273,17 +260,15 @@ export function useSmg2Link(): Smg2LinkApi {
     }, [append, setPhase]);
 
     const disconnect = useCallback(async () => {
-        const link = linkRef.current;
-        linkRef.current = null;
+        const smg2 = smg2Ref.current;
         smg2Ref.current = null;
-        transportRef.current = null;
         setPhase('disconnected');
         setState(s => ({
             ...s, addressSpace: null, addressSpaceConfidence: 'none', probeReport: null,
             progress: null, manufacturerData: null, transport: null,
         }));
         try {
-            await link?.disconnect();
+            await smg2?.disconnect();
             append('disconnected');
         } catch (error) {
             append(`disconnect reported: ${(error as Error).message}`);
@@ -304,6 +289,7 @@ export function useSmg2Link(): Smg2LinkApi {
             } catch (error) {
                 // Not fatal. It is one more piece of evidence, not the probe itself.
                 append(`manufacturer data unavailable: ${(error as Error).message}`);
+                traceRef.current?.note((error as Error).message);
             }
 
             // No practice fallback. Supplying the simulator's own ZB number here made the probe
@@ -406,6 +392,7 @@ export function useSmg2Link(): Smg2LinkApi {
                 ? { ...s, error: null }
                 : { ...s, error: message, lastFailure: { kind: 'read', message, at: Date.now() } });
             append(cancelled ? 'read stopped by the operator' : `read failed: ${message}`);
+            traceRef.current?.note(cancelled ? 'stopped by the operator' : message);
 
             /**
              * Hand back what did arrive.

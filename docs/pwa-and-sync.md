@@ -15,8 +15,8 @@
 ```
 
 デスクトップは Web Serial、Android は WebUSB。**上位のコードは分岐しません** —
-ケーブルは `@tsunagi/mate` の二つで、どちらも `@tsunagi/ds2-transport` の `CableTransport` が
-同じ `Ds2ByteTransport` の契約に合わせるので、`Ds2Link` / `Smg2ReadLink` はどちらでも同一です。
+ケーブルは `@tsunagi/mate` の二つで、どちらも同じ `CablePort` なので、その上の `Link` / `Smg2ReadLink` は
+どちらでも同一です。違うのは、FTDI のチップがバイトを溜める時間だけです（WebUSB は 2 ms に設定、Web Serial は 16 ms のまま）。
 
 > **経路判定の落とし穴（実際に踏んだ）**: Chrome for Android 138+ は `navigator.serial` を
 > 露出しますが、**Bluetooth RFCOMM しか列挙しません**。USB の K+DCAN はそのピッカーに絶対に

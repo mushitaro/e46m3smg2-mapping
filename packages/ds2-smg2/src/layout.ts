@@ -11,11 +11,6 @@
  * you the SHAPE of a request reliably and its FIELD VALUES not at all.
  */
 
-import { Ds2Address, Ds2Control } from '@tsunagi/ds2-core';
-
-/** DS2 address of the gearbox ECU. Defined in ds2-core; re-exported so callers need one import. */
-export const SMG2_ADDRESS = Ds2Address.SMG;
-
 /**
  * The calibration window the MS4X "Siemens SMG2 510" definition describes, as offsets in the
  * full 512 KiB image.
@@ -148,27 +143,27 @@ export const CANDIDATE_BASES: readonly number[] = [
  * the BUILD. A runtime check would fire on the first chunk — that is, on an already-erased ECU.
  */
 export const ALLOWED_CONTROLS: ReadonlySet<number> = new Set<number>([
-    0x00,                               // IDENT (SGBD-level identity read)
-    Ds2Control.READ_ERROR_MEMORY,       // 0x04
-    Ds2Control.READ_MEMORY,             // 0x06 — the extraction path
-    Ds2Control.QUERY_ENCODING_CHECKSUM, // 0x0A
-    Ds2Control.READ_IO_STATUS,          // 0x0B — live values
-    Ds2Control.READ_SYSTEM_ADDRESSES,   // 0x0D
-    Ds2Control.READ_SHADOW_ERROR_MEMORY,// 0x14
-    0x53,                               // HERSTELLER_DATEN_LESEN (manufacturer data)
-    Ds2Control.REQUEST_LOGIN_SEED,      // 0x90 — only if a plain read is refused
-    Ds2Control.KEEP_ALIVE,              // 0x9E
-    Ds2Control.END_DIAGNOSTIC_MODE,     // 0x9F
+    0x00, // IDENT (SGBD-level identity read)
+    0x04, // fault memory
+    0x06, // read memory — the extraction path
+    0x0a, // coding checksum
+    0x0b, // live values
+    0x0d, // system addresses
+    0x14, // shadow fault memory
+    0x53, // HERSTELLER_DATEN_LESEN (manufacturer data)
+    0x90, // login — only if a plain read is refused
+    0x9e, // keep the diagnosis open
+    0x9f, // end the diagnosis
 ]);
 
 /** Controls that erase, program, or otherwise change the ECU. Named so the guard can be explicit. */
 export const FORBIDDEN_CONTROLS: ReadonlyMap<number, string> = new Map([
-    [Ds2Control.CLEAR_ERROR_MEMORY, 'CLEAR_ERROR_MEMORY (0x05)'],
-    [Ds2Control.WRITE_MEMORY, 'WRITE_MEMORY (0x07) — this is erase, program and finalize'],
-    [Ds2Control.SET_IO_STATUS, 'SET_IO_STATUS (0x0C) — drives the hydraulic solenoids'],
-    [Ds2Control.REBOOT, 'REBOOT (0x12)'],
-    [Ds2Control.CLEAR_ADAPTATIONS, 'CLEAR_ADAPTATIONS (0x43) — forces a clutch re-adaptation'],
-    [Ds2Control.REQUEST_BAUD_SWITCH, 'REQUEST_BAUD_SWITCH (0x91) — untested on this ECU, see below'],
+    [0x05, 'CLEAR_ERROR_MEMORY (0x05)'],
+    [0x07, 'WRITE_MEMORY (0x07) — this is erase, program and finalize'],
+    [0x0c, 'SET_IO_STATUS (0x0C) — drives the hydraulic solenoids'],
+    [0x12, 'REBOOT (0x12)'],
+    [0x43, 'CLEAR_ADAPTATIONS (0x43) — forces a clutch re-adaptation'],
+    [0x91, 'REQUEST_BAUD_SWITCH (0x91) — untested on this ECU, see below'],
 ]);
 
 /**
@@ -176,7 +171,7 @@ export const FORBIDDEN_CONTROLS: ReadonlyMap<number, string> = new Map([
  *
  * The SGBD says a baud table read is impossible on this ECU ("KEIN BAUDRATEN LESEN MIT DIESEM SG
  * MOEGLICH"), and its `BAUDRATEN_UMSTELLUNG` template ends in 0x03 where the MSS54 tool's
- * `Ds2BaudRate` payloads all end in 0x19:
+ * baud payloads all end in 0x19:
  *
  *     SMG2 SGBD   32 08 91 00 25 80 03 0d
  *     MSS54 tool  12 08 91 00 25 80 19 ..

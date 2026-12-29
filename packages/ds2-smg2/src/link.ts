@@ -6,19 +6,17 @@
  * removing one from `FORBIDDEN_CONTROLS`, fails the build rather than throwing on a car. A
  * constant that is only checked when it is used gets checked after the erase.
  *
- * Retry policy follows the rule the reference stack learned the hard way: **retry the transport
- * failure, never the semantic one.** Concretely, `exchangeWithRetry` handles timeouts and echo
- * faults, and every check on what came back happens OUTSIDE that call. A read is idempotent so
- * re-sending it is correct; nothing here is not.
+ * Three parts, each with one job: the cable and the link (waiting, repeating, the order of things)
+ * are `@tsunagi/mate`; the telegrams and what counts as an answer are `ds2-next`; what is asked for,
+ * and what must never be sent, is here. The link repeats a read when the line failed and never when
+ * the ECU said no.
  */
 
-import {
-    buildReadMemoryPayload,
-    Ds2Control,
-    Ds2Link,
-    isPositiveResponse,
-    type Ds2Frame,
-} from '@tsunagi/ds2-core';
+import { Link, LinkError, type CablePort, type Gate, type LinkEvent, type Peer, type Timing, type WireSettings } from '@tsunagi/mate';
+import { ds2Wire } from '@tsunagi/ds2-transport';
+import { ask } from 'ds2-next/ds2/read.ts';
+import { request } from 'ds2-next/ds2/requests.ts';
+import { SMG2_TIMING, smg2Peer } from 'ds2-next/smg2/peer.ts';
 
 import {
     ALLOWED_CONTROLS,
@@ -27,18 +25,35 @@ import {
     FULL_IMAGE,
     FORBIDDEN_CONTROLS,
     READ_CHUNK_CANDIDATES,
-    SMG2_ADDRESS,
 } from './layout';
 
-export interface Smg2Identity {
-    /** BMW Zusammenbaunummer, e.g. "7843260". */
-    readonly zbNumber: string;
-    readonly hardwareNumber: string;
-    readonly softwareNumber: string;
-    /** The raw response, kept because a parse we get wrong should not destroy the evidence. */
-    readonly rawIdent: Uint8Array;
-    readonly rawManufacturerData: Uint8Array | null;
-}
+/**
+ * The module's own numbers, and how patient this app is beyond them. The three below are this app's
+ * choice, not the ECU's: they keep a slow answer usable for as long as the app always waited (2 s).
+ */
+const TIMING: Timing = {
+    ...SMG2_TIMING,
+    // 500 ms is documented. An answer after that is still taken, up to 2 s in all.
+    lateMs: 1500,
+    // 20 ms of silence is documented as the end of a message. A phone's browser can pause for longer.
+    betweenBytesCeilingMs: 400,
+    // No source says how long the ECU may stay busy.
+    busy: { everyMs: 100, forMs: 2000 },
+};
+/** While nothing else is asked. No source says how often is enough; this is what the app always did. */
+const KEEP_ALIVE_MS = 2000;
+const TRIES = 3;
+
+/** Every send of the link passes here, repeats and keep-alives included. */
+const readOnly: Gate = (_peer, body) => {
+    const control = body[0];
+    const forbidden = FORBIDDEN_CONTROLS.get(control);
+    if (forbidden) return { refused: `refusing to send ${forbidden}: this tool has no write path` };
+    if (!ALLOWED_CONTROLS.has(control)) {
+        return { refused: `control 0x${control.toString(16)} is not on the SMG II read-only allow list` };
+    }
+    return 'read';
+};
 
 export interface ReadProgress {
     readonly bytesDone: number;
@@ -114,13 +129,19 @@ export class Smg2ReadError extends Error {
 export interface Smg2LinkOptions {
     /** Override the read chunk. Normally left alone: the ECU is asked instead. */
     readonly chunkSize?: number;
-    /** Called before each request so the caller can time or trace it. */
-    readonly onExchange?: (control: number, payloadLength: number) => void;
+    /** Another wire than the K-line behind a cable, such as the simulated one. */
+    readonly wire?: WireSettings;
+    /** What the link had to deal with: a repeat, a silent ECU. */
+    readonly onEvent?: (event: LinkEvent) => void;
 }
 
 export class Smg2ReadLink {
-    private readonly link: Ds2Link;
+    private readonly cable: CablePort;
+    private readonly link: Link;
+    private readonly peer: Peer;
     private readonly options: Smg2LinkOptions;
+    /** Requests that were sent again since the cable was connected. */
+    private repeats = 0;
     /** null until the ECU has answered; never guessed from a constant. */
     private negotiatedChunk: number | null = null;
     /**
@@ -133,15 +154,32 @@ export class Smg2ReadLink {
      */
     private aborted = false;
 
-    constructor(link: Ds2Link, options: Smg2LinkOptions = {}) {
-        if (link.address !== SMG2_ADDRESS) {
-            throw new Error(
-                `Smg2ReadLink was given a link addressed to 0x${link.address.toString(16)}; ` +
-                `it must be 0x${SMG2_ADDRESS.toString(16)} (SMG II). Talking to the DME with the ` +
-                `gearbox's memory map would read the wrong bytes and call them a gearbox dump.`);
-        }
-        this.link = link;
+    constructor(cable: CablePort, options: Smg2LinkOptions = {}) {
+        this.cable = cable;
         this.options = options;
+        // No login: a plain read has always been answered without one.
+        this.peer = smg2Peer({ login: false, timing: TIMING, keepAliveMs: KEEP_ALIVE_MS });
+        // Without `writeRuns` this link cannot change a device, whatever the gate says.
+        this.link = new Link({
+            cable,
+            wire: options.wire ?? ds2Wire(cable.kind),
+            gate: readOnly,
+            readTries: TRIES,
+            onEvent: (event) => {
+                if (event.kind === 'repeat') this.repeats++;
+                options.onEvent?.(event);
+            },
+        });
+    }
+
+    /** There is no handshake on DS2: open the cable and ask. Call it from a click. */
+    connect(): Promise<void> {
+        return this.cable.connect();
+    }
+
+    async disconnect(): Promise<void> {
+        this.link.close();
+        await this.cable.disconnect();
     }
 
     /**
@@ -162,17 +200,17 @@ export class Smg2ReadLink {
         return this.negotiatedChunk;
     }
 
-    /** The one place a control byte reaches the wire. Everything below goes through it. */
-    private async send(control: number, payload: Uint8Array = new Uint8Array(0), attempts = 3): Promise<Ds2Frame> {
-        const forbidden = FORBIDDEN_CONTROLS.get(control);
-        if (forbidden) {
-            throw new Error(`refusing to send ${forbidden}: this tool has no write path`);
+    /** The one place a request leaves this class. Returns the data after the status byte. */
+    private async ask(body: Uint8Array, what: string): Promise<Uint8Array> {
+        try {
+            return await ask(this.link.talkTo(this.peer), body);
+        } catch (error) {
+            // The ECU received the request and declined it. Which status it gave is the finding.
+            if (error instanceof LinkError && error.reply?.length) {
+                throw new Error(`${what} answered DS2 status 0x${error.reply[0].toString(16)}`, { cause: error });
+            }
+            throw error;
         }
-        if (!ALLOWED_CONTROLS.has(control)) {
-            throw new Error(`control 0x${control.toString(16)} is not on the SMG II read-only allow list`);
-        }
-        this.options.onExchange?.(control, payload.length);
-        return this.link.exchangeWithRetry(control, payload, { attempts, tolerateBusy: true });
     }
 
     /**
@@ -216,25 +254,15 @@ export class Smg2ReadLink {
         return this.negotiatedChunk;
     }
 
-    /** One read-memory exchange. Returns the payload bytes, or throws with what came back. */
-    async readBlock(segment: number, address: number, count: number): Promise<Uint8Array> {
-        const frame = await this.send(
-            Ds2Control.READ_MEMORY, buildReadMemoryPayload(segment, address, count));
-
-        // Validation lives here, outside the retry. A negative response means the ECU received
-        // the request and declined it; re-sending would paper over that and report success.
-        if (!isPositiveResponse(frame)) {
-            throw new Error(
-                `read of ${count} byte(s) at segment 0x${segment.toString(16)} ` +
-                `address 0x${address.toString(16)} answered DS2 status ` +
-                `0x${frame.controlOrStatus.toString(16)}`);
-        }
-        if (frame.payload.length !== count) {
-            throw new Error(
-                `asked for ${count} byte(s) and got ${frame.payload.length}. A short answer is not a ` +
-                `short read: the offsets after it would be wrong and the dump would look complete.`);
-        }
-        return frame.payload;
+    /**
+     * One read-memory exchange. Resolves with exactly `count` bytes: an answer of another length is
+     * not taken for this read. A short answer is not a short read — the offsets after it would be
+     * wrong and the dump would look complete.
+     */
+    readBlock(segment: number, address: number, count: number): Promise<Uint8Array> {
+        return this.ask(
+            request.memory(segment, address, count),
+            `read of ${count} byte(s) at segment 0x${segment.toString(16)} address 0x${address.toString(16)}`);
     }
 
     /**
@@ -258,33 +286,32 @@ export class Smg2ReadLink {
 
         let bytesDone = 0;
         let exchanges = 0;
-        let retries = 0;
+        const repeatsBefore = this.repeats;
+        const retriesSoFar = () => this.repeats - repeatsBefore;
 
         while (bytesDone < length) {
             if (this.aborted) {
                 throw new Smg2ReadError('read stopped by the operator', {
-                    bytesDone, exchanges, retries,
+                    bytesDone, exchanges, retries: retriesSoFar(),
                     partial: bytes.slice(0, bytesDone), cancelled: true,
                 });
             }
             const count = Math.min(chunkSize, length - bytesDone);
-            const before = exchanges;
             try {
                 const payload = await this.readBlock(segment, baseAddress + bytesDone, count);
                 bytes.set(payload, bytesDone);
             } catch (error) {
                 throw new Smg2ReadError((error as Error).message, {
-                    bytesDone, exchanges, retries,
+                    bytesDone, exchanges, retries: retriesSoFar(),
                     // Only what actually landed. Handing back the zero-filled tail would be an
                     // image that opens and is silently wrong past the failure point.
                     partial: bytes.slice(0, bytesDone),
                 });
             }
             exchanges++;
-            retries += Math.max(0, exchanges - before - 1);
             bytesDone += count;
             onProgress?.({
-                bytesDone, bytesTotal: length, exchanges, retries,
+                bytesDone, bytesTotal: length, exchanges, retries: retriesSoFar(),
                 elapsedMs: Date.now() - startedAt,
             });
         }
@@ -295,7 +322,7 @@ export class Smg2ReadLink {
             segment,
             chunkSize,
             exchanges,
-            retries,
+            retries: retriesSoFar(),
             elapsedMs: Date.now() - startedAt,
         };
     }
@@ -325,26 +352,22 @@ export class Smg2ReadLink {
     }
 
     /**
-     * Manufacturer data (DS2 0x53). Returns the raw frame payload.
+     * Manufacturer data (DS2 0x53). Returns the raw data.
      *
      * The SGBD describes this as returning the FEP area start plus the addresses of the BMW
      * assembly number, the Siemens hardware number, the SG software number and the serial. Those
      * addresses are the cheapest independent check on any address-space theory, which is why this
      * is read before anything else and kept raw.
      */
-    async readManufacturerData(): Promise<Uint8Array> {
-        const frame = await this.send(0x53);
-        if (!isPositiveResponse(frame)) {
-            throw new Error(`manufacturer data read answered DS2 status 0x${frame.controlOrStatus.toString(16)}`);
-        }
-        return frame.payload;
+    readManufacturerData(): Promise<Uint8Array> {
+        return this.ask(request.makerAddresses(), 'manufacturer data read');
     }
 }
 
 /**
  * Load-time invariant.
  *
- * Proving it fires is part of owning it: set `ALLOWED_CONTROLS` to include `Ds2Control.WRITE_MEMORY`,
+ * Proving it fires is part of owning it: set `ALLOWED_CONTROLS` to include `0x07`,
  * confirm `npm run build` fails with the message below, then put it back. An unproven guard is
  * decoration.
  */
@@ -358,7 +381,7 @@ function assertReadOnly(): void {
                 `verified write path.`);
         }
     }
-    if (ALLOWED_CONTROLS.has(Ds2Control.WRITE_MEMORY)) {
+    if (ALLOWED_CONTROLS.has(0x07)) {
         throw new Error('@tsunagi/ds2-smg2 must never allow WRITE_MEMORY (0x07)');
     }
 }

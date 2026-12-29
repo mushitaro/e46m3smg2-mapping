@@ -7,7 +7,7 @@
  * `allowImportingTsExtensions` and changes how the app itself compiles — the resolution happens
  * here, in the one place that needs it.
  *
- * `@tsunagi/*` and `@/*` are mapped to the same paths `tsconfig.json` declares, so a tool and the
+ * `@tsunagi/*`, `ds2-next/*` and `@/*` are mapped to the same paths `tsconfig.json` declares, so a tool and the
  * app cannot disagree about what a package name means.
  */
 import { existsSync } from 'node:fs';
@@ -17,7 +17,6 @@ import { dirname, resolve as resolvePath } from 'node:path';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ALIASES = [
     ['@tsunagi/c166', 'packages/c166/src/index.ts'],
-    ['@tsunagi/ds2-core', 'packages/ds2-core/src/index.ts'],
     ['@tsunagi/ds2-smg2', 'packages/ds2-smg2/src/index.ts'],
     ['@tsunagi/ds2-smg2-write', 'packages/ds2-smg2-write/src/index.ts'],
     ['@tsunagi/ds2-transport', 'packages/ds2-transport/src/index.ts'],
@@ -28,6 +27,9 @@ const ALIASES = [
 export function resolve(specifier, context, next) {
     for (const [name, target] of ALIASES) {
         if (specifier === name) return next(pathToFileURL(resolvePath(ROOT, target)).href, context);
+    }
+    if (specifier.startsWith('ds2-next/')) {
+        return next(pathToFileURL(resolvePath(ROOT, 'packages/ds2-next/src', specifier.slice(9))).href, context);
     }
     if (specifier.startsWith('@/')) {
         return next(pathToFileURL(resolvePath(ROOT, 'src', specifier.slice(2))).href, context);
