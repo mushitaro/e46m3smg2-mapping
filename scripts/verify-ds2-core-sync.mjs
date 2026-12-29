@@ -31,12 +31,12 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '.turbo']);
  * The TRANSPORT layer, which this repository owns and `ds2-core` does not get a vote on.
  *
  * Upstream absorbed a WebUSB/FTDI backend, a Web Serial backend and their shared buffering base.
- * This app has that layer already: the cables in `@tsunagi/vehicle-link`, a copy of their own
+ * This app has that layer already: the cables in `@tsunagi/mate`, a copy of their own
  * repository, and `@tsunagi/ds2-transport` on top of them. Taking upstream's files as well would put
  * a second implementation here that nothing imports.
  *
  * The reads on record (docs/first-real-extraction.md) came through the transport before
- * vehicle-link. The new one has to repeat one 24 KiB read with the SHA-256 on record before it is
+ * Mate. The new one has to repeat one 24 KiB read with the SHA-256 on record before it is
  * deployed.
  *
  * So these five are declared out of scope rather than vendored. Named individually and asserted
@@ -138,7 +138,7 @@ for (const rel of OUT_OF_SCOPE) {
 }
 /**
  * And one that appears LOCALLY is the fork this file exists to prevent: it would mean a second
- * copy of the transport inside `ds2-core`, beside the one in `vehicle-link`.
+ * copy of the transport inside `ds2-core`, beside the one in `mate`.
  */
 for (const rel of MUST_NOT_EXIST_LOCALLY) {
     if (local.has(rel)) problems.push(`out-of-scope file is present locally (fork risk): ${rel}`);
@@ -163,4 +163,4 @@ if (problems.length) {
 
 // Stated, never implied. An exemption nobody is reminded of is an exemption nobody re-examines.
 console.log(`[ds2-core-sync] ${local.size} files identical to upstream; `
-    + `${OUT_OF_SCOPE.size} transport files out of scope (owned by @tsunagi/vehicle-link).`);
+    + `${OUT_OF_SCOPE.size} transport files out of scope (owned by @tsunagi/mate).`);

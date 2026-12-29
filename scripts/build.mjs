@@ -84,7 +84,7 @@ if (VARIANT) {
 }
 
 run('node', ['scripts/verify-ds2-core-sync.mjs']);
-run('node', ['scripts/verify-vehicle-link-sync.mjs']);
+run('node', ['scripts/verify-mate-sync.mjs']);
 
 const buildId = capture('node', ['scripts/build-id.mjs']);
 // The guard the release skill asks for: a stamp that silently comes back empty is the same bug as

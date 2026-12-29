@@ -69,8 +69,8 @@ packages/
   ds2-core/         E46M3-Diagnosis からのベンダーコピー（一次ソースは向こう）
                     verify:ds2-core-sync がハッシュ不一致でビルドを落とす
   ds2-smg2/         SMG II 固有: メモリ配置・読取専用リンク・アドレス空間 PROBE
-  vehicle-link/     ケーブル（Web Serial・WebUSB + FTDI）。tsunagi-vehicle-link リポジトリの複製で、
-                    verify:vehicle-link-sync が packages/VENDOR.json と違えばビルドを落とす
+  mate/             ケーブル（Web Serial・WebUSB + FTDI）。mate-tsunagi リポジトリの複製で、
+                    verify:mate-sync が packages/VENDOR.json と違えばビルドを落とす
   ds2-transport/    ケーブルの上の DS2: 回線の設定・経路判定と画面の文・通信の記録
   xdf-engine/       XDF パーサ / バリデータ / コーデック（ECU 非依存、エンディアンは定義から）
 functions/          Cloudflare Pages Functions: ゲート（_middleware.ts・_owner-gate/）と

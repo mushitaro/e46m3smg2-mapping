@@ -62,7 +62,7 @@ XDF と工場較正は他の方のものなので、サインインした持ち�
 ## 仕組み
 
 - `packages/ds2-smg2`：メモリの配置、読み取り専用のリンク、PROBE。`packages/ds2-smg2-write`：FLASH の確認のために書き込みのテレグラムを組み立てます。送る経路はアプリにありません。
-- `packages/vehicle-link`：Web Serial と WebUSB（FTDI）のケーブル。`tsunagi-vehicle-link` リポジトリの写しです。直すのは向こうで、直したら写します。`packages/ds2-transport`：その上の DS2。回線の設定、経路の選び方、通信の記録です。
+- `packages/mate`：Web Serial と WebUSB（FTDI）のケーブル。`mate-tsunagi` リポジトリの写しです。直すのは向こうで、直したら写します。`packages/ds2-transport`：その上の DS2。回線の設定、経路の選び方、通信の記録です。
 - `packages/ds2-core`：DS2 のフレームとタイミング。[E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring) の複製です。直すのは向こうで、直したら写します。
 - `packages/xdf-engine`：TunerPro XDF のパーサ、検査、コーデック。`packages/c166`：逆アセンブラ。
 - `src/app/page.tsx`：シェル。ハブの面は状態から導きます。`src/lib/ownerApi.ts`：API への唯一の経路。

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * packages/vehicle-link is a copy of another repository. This fails the build when the copy was
+ * packages/mate is a copy of another repository. This fails the build when the copy was
  * edited here, because the edit would be lost at the next update and missing in the other apps.
  *
- *   node scripts/verify-vehicle-link-sync.mjs                    compare with packages/VENDOR.json
- *   node scripts/verify-vehicle-link-sync.mjs --update <clone>   copy again from a clean checkout
+ *   node scripts/verify-mate-sync.mjs                    compare with packages/VENDOR.json
+ *   node scripts/verify-mate-sync.mjs --update <clone>   copy again from a clean checkout
  *
  * The comparison needs no checkout of the other repository, so it also runs in the cloud.
  */
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const packages = fileURLToPath(new URL('../packages/', import.meta.url));
-const copy = join(packages, 'vehicle-link');
+const copy = join(packages, 'mate');
 const manifestPath = join(packages, 'VENDOR.json');
 /** Everything an app needs, and the record of where it comes from. */
 const TAKEN = ['LICENSE', 'PROVENANCE.md', 'package.json', 'src'];
@@ -39,9 +39,9 @@ if (flag === '--update') {
     rmSync(copy, { recursive: true, force: true });
     for (const name of TAKEN) cpSync(join(clone, name), join(copy, name), { recursive: true });
     const manifest = {
-        '//': 'Written by scripts/verify-vehicle-link-sync.mjs --update. Change the other repository, not the copy.',
-        'vehicle-link': {
-            repository: 'https://github.com/mushitaro/tsunagi-vehicle-link',
+        '//': 'Written by scripts/verify-mate-sync.mjs --update. Change the other repository, not the copy.',
+        mate: {
+            repository: 'https://github.com/mushitaro/mate-tsunagi',
             commit: git('rev-parse', 'HEAD'),
             files: hashes(),
         },
@@ -49,11 +49,11 @@ if (flag === '--update') {
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-const expected = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8'))['vehicle-link'].files : {};
+const expected = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')).mate.files : {};
 const actual = hashes();
 const wrong = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].filter((f) => expected[f] !== actual[f]);
 if (wrong.length > 0) {
-    console.error(`[vehicle-link] the copy differs from packages/VENDOR.json:\n  ${wrong.join('\n  ')}`);
+    console.error(`[mate] the copy differs from packages/VENDOR.json:\n  ${wrong.join('\n  ')}`);
     process.exit(1);
 }
-console.log(`[vehicle-link] ${Object.keys(actual).length} files match packages/VENDOR.json.`);
+console.log(`[mate] ${Object.keys(actual).length} files match packages/VENDOR.json.`);

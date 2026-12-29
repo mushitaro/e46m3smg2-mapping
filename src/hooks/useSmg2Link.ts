@@ -30,7 +30,7 @@ import {
     type ReadResult,
 } from '@tsunagi/ds2-smg2';
 
-import { WebSerialCable } from '@tsunagi/vehicle-link';
+import { WebSerialCable } from '@tsunagi/mate';
 import {
     CableTransport,
     DS2_LINE,

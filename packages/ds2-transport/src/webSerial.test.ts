@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 
 import { Ds2Address, Ds2Link, simulatedPort, type LinkTiming } from '@tsunagi/ds2-core';
 import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
-import { WebSerialCable } from '@tsunagi/vehicle-link';
+import { WebSerialCable } from '@tsunagi/mate';
 
 import { CableTransport, DS2_LINE } from './cableTransport';
 

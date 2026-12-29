@@ -23,7 +23,7 @@ import {
 } from '@tsunagi/ds2-core';
 import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
 
-import { WebUsbFtdiCable, type UsbDeviceLike, type UsbStatus } from '@tsunagi/vehicle-link';
+import { WebUsbFtdiCable, type UsbDeviceLike, type UsbStatus } from '@tsunagi/mate';
 
 import { CableTransport, DS2_LINE } from './cableTransport';
 

@@ -11,7 +11,7 @@
  * only Bluetooth SPP": both objects are identical. The difference shows up as an empty chooser
  * after the user has already tapped through a permission prompt.
  *
- * So **Android is asked by name and routed to WebUSB.** `chooseCable` in @tsunagi/vehicle-link does
+ * So **Android is asked by name and routed to WebUSB.** `chooseCable` in @tsunagi/mate does
  * the asking; this file adds the override and the words for the screen.
  *
  * A previous version preferred Web Serial wherever it existed, on the reasoning that it was "the
@@ -20,7 +20,7 @@
  */
 
 import type { Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { WebSerialCable, WebUsbFtdiCable, cableSupport, chooseCable } from '@tsunagi/vehicle-link';
+import { WebSerialCable, WebUsbFtdiCable, cableSupport, chooseCable } from '@tsunagi/mate';
 
 import { CableTransport, DS2_LINE } from './cableTransport';
 

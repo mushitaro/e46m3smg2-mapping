@@ -11,7 +11,7 @@ export default defineConfig({
             '@tsunagi/ds2-smg2': r('./packages/ds2-smg2/src/index.ts'),
             '@tsunagi/ds2-smg2-write': r('./packages/ds2-smg2-write/src/index.ts'),
             '@tsunagi/ds2-transport': r('./packages/ds2-transport/src/index.ts'),
-            '@tsunagi/vehicle-link': r('./packages/vehicle-link/src/index.ts'),
+            '@tsunagi/mate': r('./packages/mate/src/index.ts'),
             '@tsunagi/xdf-engine': r('./packages/xdf-engine/src/index.ts'),
             '@': r('./src'),
         },

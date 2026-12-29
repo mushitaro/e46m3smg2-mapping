@@ -15,7 +15,7 @@
 ```
 
 デスクトップは Web Serial、Android は WebUSB。**上位のコードは分岐しません** —
-ケーブルは `@tsunagi/vehicle-link` の二つで、どちらも `@tsunagi/ds2-transport` の `CableTransport` が
+ケーブルは `@tsunagi/mate` の二つで、どちらも `@tsunagi/ds2-transport` の `CableTransport` が
 同じ `Ds2ByteTransport` の契約に合わせるので、`Ds2Link` / `Smg2ReadLink` はどちらでも同一です。
 
 > **経路判定の落とし穴（実際に踏んだ）**: Chrome for Android 138+ は `navigator.serial` を

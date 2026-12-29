@@ -1,10 +1,10 @@
 /**
- * Puts a cable from @tsunagi/vehicle-link behind the contract `Ds2Link` calls.
+ * Puts a cable from @tsunagi/mate behind the contract `Ds2Link` calls.
  *
  * The cable does not know DS2, so the line settings of DS2 are here.
  */
 import type { Ds2ByteTransport, LinkTiming } from '@tsunagi/ds2-core';
-import type { CablePort, LineSettings } from '@tsunagi/vehicle-link';
+import type { CablePort, LineSettings } from '@tsunagi/mate';
 
 /**
  * DS2 uses even parity. With 8N1 every byte that has an even number of set bits is a framing error,

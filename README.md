@@ -62,7 +62,7 @@ The XDFs and the factory calibrations are other people's, and are served to sign
 ## How it works
 
 - `packages/ds2-smg2`: memory layout, read-only link, PROBE. `packages/ds2-smg2-write`: composes write telegrams for the FLASH checks; the app has no path that sends them.
-- `packages/vehicle-link`: Web Serial and WebUSB (FTDI) cables, a copy of the `tsunagi-vehicle-link` repository. Change it there, then copy. `packages/ds2-transport`: DS2 on top of them, with the line settings, the choice of the route and the trace.
+- `packages/mate`: Web Serial and WebUSB (FTDI) cables, a copy of the `mate-tsunagi` repository. Change it there, then copy. `packages/ds2-transport`: DS2 on top of them, with the line settings, the choice of the route and the trace.
 - `packages/ds2-core`: DS2 framing and timing, a vendored copy from [E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring). Fix it there, then copy.
 - `packages/xdf-engine`: TunerPro XDF parser, validator and codec. `packages/c166`: the disassembler.
 - `src/app/page.tsx`: the shell; the hub's face is derived from state. `src/lib/ownerApi.ts`: the one way to the API.
