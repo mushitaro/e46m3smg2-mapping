@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * packages/mate is a copy out of another repository. packages/VENDOR.json says which commit it is; to
- * change the version, run --update and nothing else.
+ * packages/mate is a copy out of another repository. packages/VENDOR.json says which commit it is. To
+ * change the version, run --update, then put the version it asks for in the package.json files and
+ * run npm install, which writes it to the lock file.
  *
  *   node scripts/vendor.mjs                           compare the copies with packages/VENDOR.json
  *   node scripts/vendor.mjs --update <name> <clone>   copy again from a clean checkout
@@ -68,6 +69,29 @@ for (const each of Object.keys(SOURCES)) {
         console.error(`[vendor] ${each} differs from packages/VENDOR.json:\n  ${wrong.join('\n  ')}`);
     } else {
         console.log(`[vendor] ${each}: ${Object.keys(actual).length} files match commit ${manifest[each].commit.slice(0, 7)}.`);
+    }
+}
+
+// npm uses the copy only where the version asked for is the copy's own. Any other sends a fresh
+// checkout to the registry, where the package is not, while an installed one goes on working.
+const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const lock = read(join(packages, '../package-lock.json')).packages;
+const asking = [['package.json', read(join(packages, '../package.json'))]];
+for (const folder of readdirSync(packages)) {
+    const path = join(packages, folder, 'package.json');
+    if (existsSync(path)) asking.push([`packages/${folder}/package.json`, read(path)]);
+}
+for (const [where, entry] of Object.entries(lock)) asking.push([`package-lock.json (${where || 'root'})`, entry]);
+for (const each of Object.keys(SOURCES)) {
+    const own = read(join(packages, each, 'package.json'));
+    const stale = asking.filter(([, entry]) => {
+        const asked = entry.dependencies?.[own.name] ?? entry.devDependencies?.[own.name];
+        return asked !== undefined && asked !== own.version;
+    }).map(([where]) => where);
+    if (lock[`packages/${each}`]?.version !== own.version) stale.push(`package-lock.json (packages/${each})`);
+    if (stale.length > 0) {
+        failed = true;
+        console.error(`[vendor] ${own.name} is ${own.version} here, and these say another version:\n  ${stale.join('\n  ')}`);
     }
 }
 if (failed) process.exit(1);
