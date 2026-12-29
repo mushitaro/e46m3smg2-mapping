@@ -124,10 +124,14 @@ import { AI_FEATURES, confirmNotice, usePreviewNoticeOpen } from '@/lib/previewN
 import { claimRepass, lastRepass, signInAction } from '@/lib/signIn';
 import { useBuildLabel, usePreviewBuild } from '@/lib/variant';
 import { useCloud } from '@/hooks/useCloud';
+import { useOwnXdf } from '@/hooks/useOwnXdf';
+import { XdfSetup } from '@/components/XdfSetup';
+import { VARIANTS, type DefinitionVariant } from '@/lib/material/xdfFile';
 import {
-    DefinitionNeedsSignIn,
+    DefinitionMissing,
     describeUnknownLength,
     loadDefinition,
+    missingDefinitions,
     variantForLength,
     type LoadedDefinition,
 } from '@/lib/definitions';
@@ -229,8 +233,10 @@ export default function Home() {
     const [flashOpen, setFlashOpen] = useState(false);
     const [workspace, setWorkspace] = useState<Workspace | null>(null);
     const [definition, setDefinition] = useState<LoadedDefinition | null>(null);
-    /** The definition is for signed-in owners, and this is not one. */
-    const [needsSignIn, setNeedsSignIn] = useState(false);
+    /** The definitions this device does not hold, and a count that asks again when that may have changed. */
+    const [missingXdf, setMissingXdf] = useState<readonly DefinitionVariant[]>([]);
+    const [xdfAsked, setXdfAsked] = useState(0);
+    const askXdfAgain = useCallback(() => setXdfAsked(n => n + 1), []);
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     /**
@@ -316,22 +322,36 @@ export default function Home() {
 
     // The definition follows the image, never a setting.
     useEffect(() => {
-        setNeedsSignIn(false);
         if (!workspace) { setDefinition(null); return; }
         let cancelled = false;
         if (!workspace.variant) { setDefinition(null); return; }
         loadDefinition(workspace.variant)
-            .then(loaded => { if (!cancelled) setDefinition(loaded); })
+            .then(loaded => {
+                if (cancelled) return;
+                setDefinition(loaded);
+                setNotice(now => (now === t.xdfNeeded ? null : now));
+            })
             .catch(error => {
                 if (cancelled) return;
-                // Not a fault: what a sign-in adds, said beside the image (STARTUP), which is where
-                // there is something to show without a definition.
-                if (error instanceof DefinitionNeedsSignIn) setNeedsSignIn(true);
-                else setNotice((error as Error).message);
+                // A missing one is not a fault: STARTUP › DEFINITION says which file it takes, and sets
+                // it. It sits below the fold after a read, so this line says where to look.
+                const missing = error instanceof DefinitionMissing;
+                setNotice(now => (missing ? now ?? t.xdfNeeded : (error as Error).message));
                 setTab('startup');
             });
         return () => { cancelled = true; };
-    }, [workspace]);
+    }, [workspace, xdfAsked, t]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void missingDefinitions().then(missing => { if (!cancelled) setMissingXdf(missing); });
+        return () => { cancelled = true; };
+    }, [xdfAsked]);
+    useOwnXdf(cloud.gate, askXdfAgain);
+    /** The file to set: the one for the image in hand, or either while there is none and no definition. */
+    const wantedXdf = workspace
+        ? missingXdf.filter(variant => variant === workspace.variant)
+        : missingXdf.length === VARIANTS.length ? missingXdf : [];
 
     useEffect(() => { void listSessions().then(setSessions); }, []);
 
@@ -860,14 +880,20 @@ export default function Home() {
             const shared = parseSharedEdits(full.edits_json);
             let cells = 0;
             let skipped = 0;
+            let editsLeft = false;
             if (shared.length && variant) {
                 const local = await loadEdits(full.sha256);
                 if (!local?.length || confirm(t.restoreReplacesEdits)) {
-                    const loaded = await loadDefinition(variant);
-                    const result = editsFromShared(loaded.definition, bytes, shared);
-                    await saveEdits(full.sha256, result.edits);
-                    cells = result.applied;
-                    skipped = result.skipped;
+                    const loaded = await loadDefinition(variant).catch(error => {
+                        if (error instanceof DefinitionMissing) return null;
+                        throw error;
+                    });
+                    if (loaded) {
+                        const result = editsFromShared(loaded.definition, bytes, shared);
+                        await saveEdits(full.sha256, result.edits);
+                        cells = result.applied;
+                        skipped = result.skipped;
+                    } else editsLeft = true;
                 }
             }
             // Re-read the edits even if the same image is open now: the saved set just changed.
@@ -875,7 +901,7 @@ export default function Home() {
             const existing = sessions.find(s => s.sha256 === full.sha256);
             const held = existing ? await loadSessionBytes(existing.sha256) : null;
             await adoptImage(held ?? bytes, existing && held ? existing.origin : cloudOrigin(full, bytes));
-            setNotice(t.restored(cells, skipped));
+            setNotice(editsLeft ? t.restoredWithoutEdits : t.restored(cells, skipped));
         } catch {
             setNotice(t.restoreFailed);
         } finally {
@@ -1331,7 +1357,8 @@ export default function Home() {
                                     onRenameSession={(s, label) => void onRenameSession(s, label)}
                                     canSend={preview && !signedOut}
                                     signedOut={signedOut}
-                                    needsSignIn={needsSignIn}
+                                    wantedXdf={wantedXdf}
+                                    onXdfSet={askXdfAgain}
                                     cloudPanel={preview ? (
                                         <CloudPanel
                                             cloud={cloud}
@@ -1517,7 +1544,7 @@ export default function Home() {
                 bottom, no longer landed where the press had. Here MENU stays at y=774 with it up.
                 The footer is hidden from 900px, where this is still the last row on screen. */}
             {notice && (
-                <div className="flex-none bg-red-500/15 px-4 py-2 text-[11px] text-red-400">
+                <div className={`flex-none px-4 py-2 text-[11px] ${notice === t.xdfNeeded ? 'bg-slate-900 text-slate-300' : 'bg-red-500/15 text-red-400'}`}>
                     {notice}{' '}
                     <button type="button" className={`${LABEL} ml-2 text-slate-400`} onClick={() => setNotice(null)}>
                         {C.bDismiss}
@@ -1767,7 +1794,8 @@ function StartupPane({
     onRenameSession,
     canSend,
     signedOut,
-    needsSignIn,
+    wantedXdf,
+    onXdfSet,
     cloudPanel,
 }: {
     link: ReturnType<typeof useSmg2Link>;
@@ -1788,8 +1816,9 @@ function StartupPane({
     /** SEND exists on the ACW build only, and not while signed out; COPY works everywhere. */
     canSend: boolean;
     signedOut: boolean;
-    /** The image in hand has a definition, for signed-in owners only. */
-    needsSignIn: boolean;
+    /** Definition files to set on this device; none when what is needed is here. */
+    wantedXdf: readonly DefinitionVariant[];
+    onXdfSet: () => void;
     /** What this owner has saved, beside what this device holds. Null off the preview. */
     cloudPanel: React.ReactNode;
 }) {
@@ -1954,9 +1983,6 @@ function StartupPane({
                         </div>
                     </div>
                 )}
-                {needsSignIn && (
-                    <p className="mt-3 max-w-[70ch] text-[11px] leading-relaxed text-slate-400">{t.definitionSignIn}</p>
-                )}
                 {workspace && checksum && (
                     <Well className="mt-3">
                         <p className="text-[11px] leading-relaxed text-slate-400">
@@ -1970,6 +1996,8 @@ function StartupPane({
                     <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{t.noChecksumNote}</p>
                 )}
             </Section>
+
+            {wantedXdf.length > 0 && <XdfSetup wanted={wantedXdf} onSet={onXdfSet} />}
 
             {definition && (
                 <Section

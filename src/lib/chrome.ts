@@ -92,6 +92,7 @@ export const C = {
     // Buttons
     bPractice: 'PRACTICE MODE',
     bChooseBin: 'CHOOSE .BIN',
+    bChooseXdf: 'CHOOSE .XDF',
     bUseIt: 'USE IT',
     bExport: 'EXPORT',
     bClear: 'CLEAR',

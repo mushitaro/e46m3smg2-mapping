@@ -12,13 +12,16 @@
  */
 
 import {
-    applyOverlay, parseXdf, validateXdf,
+    applyOverlay, validateXdf,
     type OverlayNote, type XdfDefinition, type XdfFinding,
 } from '@tsunagi/xdf-engine';
 import { CATALOG_VERSION, SMG2_OVERLAY } from './smg2-catalog';
 import { CALIBRATION_WINDOW, FULL_IMAGE_LENGTH } from '@tsunagi/ds2-smg2';
+import { readMaterial } from './material/port';
+import { xdfSources } from './material/sources';
+import { VARIANTS, XDF_FILES, type DefinitionVariant } from './material/xdfFile';
 
-export type DefinitionVariant = 'partial-24k' | 'full-512k';
+export type { DefinitionVariant };
 
 export interface LoadedDefinition {
     readonly variant: DefinitionVariant;
@@ -43,11 +46,6 @@ export interface LoadedDefinition {
     readonly added: ReadonlySet<string>;
 }
 
-const FILES: Record<DefinitionVariant, string> = {
-    'partial-24k': '/xdf/Siemens_SMG_II_510_24K.xdf',
-    'full-512k': '/xdf/Siemens_SMG_II_510_512K.xdf',
-};
-
 /** The lengths each variant is written for. Anything else is a file we should not guess about. */
 export function variantForLength(byteLength: number): DefinitionVariant | null {
     if (byteLength === CALIBRATION_WINDOW.length) return 'partial-24k';
@@ -62,48 +60,60 @@ export function describeUnknownLength(byteLength: number): string {
         `put every address somewhere it was not meant to point.`;
 }
 
-/** The XDFs are served to signed-in owners only (functions/_middleware.ts): 401 is "sign in", not a fault. */
-export class DefinitionNeedsSignIn extends Error {}
+/** This device has no definition for this length: not a fault, and what the set screen is for. */
+export class DefinitionMissing extends Error {
+    constructor(readonly variant: DefinitionVariant) {
+        super(`${XDF_FILES[variant]} is not set on this device`);
+        this.name = 'DefinitionMissing';
+    }
+}
 
 const cache = new Map<DefinitionVariant, Promise<LoadedDefinition>>();
+
+async function load(variant: DefinitionVariant): Promise<LoadedDefinition> {
+    const found = await readMaterial(xdfSources(variant));
+    if (found.is === 'failed') throw found.error;
+    // A lapsed sign-in ends here too: the header already offers SIGN IN, and setting a file works.
+    if (found.is !== 'ready') throw new DefinitionMissing(variant);
+    const { text: source, vendor } = found.value;
+    // The overlay is applied HERE, once, so nothing downstream can read the uncorrected
+    // definition by accident. It throws if a `was:` no longer matches — a loud failure
+    // naming the entry, rather than a silent mis-correction of a repaired file.
+    const overlaid = applyOverlay(vendor, SMG2_OVERLAY);
+    const definition = overlaid.definition;
+    const imageLength = variant === 'partial-24k' ? CALIBRATION_WINDOW.length : FULL_IMAGE_LENGTH;
+    const aliasKeys = new Set(overlaid.aliases.map(([a, b]) => [a, b].sort().join('|')));
+    return {
+        variant,
+        file: XDF_FILES[variant],
+        definition,
+        source,
+        catalogVersion: CATALOG_VERSION,
+        added: overlaid.added,
+        notes: overlaid.notes,
+        aliases: overlaid.aliases,
+        // An overlap the catalog has declared deliberate is not an error. Leaving it red
+        // teaches the reader to skip the findings list, which is where the real ones are.
+        findings: validateXdf(definition, { imageLength, source }).filter(f => {
+            if (f.kind !== 'value-overlap' || f.items.length !== 2) return true;
+            return !aliasKeys.has([...f.items].sort().join('|'));
+        }),
+    };
+}
 
 export function loadDefinition(variant: DefinitionVariant): Promise<LoadedDefinition> {
     const cached = cache.get(variant);
     if (cached) return cached;
-
-    const file = FILES[variant];
-    const promise = fetch(file)
-        .then(async response => {
-            if (response.status === 401) throw new DefinitionNeedsSignIn(`${file}: HTTP 401`);
-            if (!response.ok) throw new Error(`${file} could not be loaded (HTTP ${response.status})`);
-            const source = await response.text();
-            // The overlay is applied HERE, once, so nothing downstream can read the uncorrected
-            // definition by accident. It throws if a `was:` no longer matches — a loud failure
-            // naming the entry, rather than a silent mis-correction of a repaired file.
-            const overlaid = applyOverlay(parseXdf(source), SMG2_OVERLAY);
-            const definition = overlaid.definition;
-            const imageLength = variant === 'partial-24k' ? CALIBRATION_WINDOW.length : FULL_IMAGE_LENGTH;
-            const aliasKeys = new Set(overlaid.aliases.map(([a, b]) => [a, b].sort().join('|')));
-            return {
-                variant,
-                file,
-                definition,
-                source,
-                catalogVersion: CATALOG_VERSION,
-                added: overlaid.added,
-                notes: overlaid.notes,
-                aliases: overlaid.aliases,
-                // An overlap the catalog has declared deliberate is not an error. Leaving it red
-                // teaches the reader to skip the findings list, which is where the real ones are.
-                findings: validateXdf(definition, { imageLength, source }).filter(f => {
-                    if (f.kind !== 'value-overlap' || f.items.length !== 2) return true;
-                    return !aliasKeys.has([...f.items].sort().join('|'));
-                }),
-            };
-        });
-
+    const promise = load(variant);
     cache.set(variant, promise);
-    // A failure is not an answer to keep: signed in, or back online, the next image asks again.
+    // A failure is not an answer to keep: once a file is set, or back online, the next image asks again.
     promise.catch(() => cache.delete(variant));
     return promise;
+}
+
+/** The lengths this device has no definition for. One that could not be read is not among them. */
+export async function missingDefinitions(): Promise<readonly DefinitionVariant[]> {
+    const missing = await Promise.all(VARIANTS.map(variant =>
+        loadDefinition(variant).then(() => false, error => error instanceof DefinitionMissing)));
+    return VARIANTS.filter((_, i) => missing[i]);
 }

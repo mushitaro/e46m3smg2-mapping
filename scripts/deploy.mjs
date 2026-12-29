@@ -107,6 +107,7 @@ ok(`owner gate, ${gateOpen ? 'open to everyone (GATE_MODE=open)' : 'closed'}`);
 
 // 3. the public tree
 if (!run('node', ['scripts/check-public-tree.mjs'])) refuse('check-public-tree failed.');
+if (!run('node', ['scripts/xdf-editions.mjs', '--check'])) refuse('the XDFs here are not the editions the app accepts.');
 
 // 4. a clean tree
 const dirty = git('status', '--porcelain')
@@ -191,4 +192,5 @@ if (!run('npx', ['wrangler', 'pages', 'deploy', 'out',
 console.log(`\n[deploy] Deployed source ${actual} (${head.slice(0, 7)}) to https://${PROJECT}.pages.dev`);
 console.log(`[deploy] Read it back before saying so: "/" ${gateOpen ? 'answers 200' : '302s to m3'} without a session; `
     + `with one, the build id, app-variant preview and app-label ${LABEL} in the page and "${SHORT_NAME}" in the manifest; `
-    + '/api/extractions, /factory/Y7843259.0DA and the XDFs 401 without a session.');
+    + '/api/extractions, /api/definitions, /factory/Y7843259.0DA and the XDFs 401 without a session; the XDFs 200 '
+    + 'for an account in OWN_DEVICE_ACCOUNTS and 404 for any other.');

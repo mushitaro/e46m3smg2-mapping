@@ -50,8 +50,9 @@ const CACHE_NAME = `e46m3smg2-map-${BUILD_ID}`;
  * `{ key, fetch, optional? }`. `key` is where the file is kept; `fetch` is where to get it. They differ
  * for pages: Pages answers `/index.html` and `/link-check.html` with a 308 to the extensionless
  * path, and a redirected response is not stored as the page — so the page is fetched at `/` and
- * `/link-check` and kept under its file name. `optional` is a file the gate gives to signed-in owners
- * only (the XDFs): the build installs without it, keeping the copy this device already had.
+ * `/link-check` and kept under its file name. `optional` is a file the gate gives to named
+ * accounts only (the XDFs): the build installs without it. Not signed in, the copy this device already
+ * had is kept; signed in as someone else, it is not.
  */
 const PRECACHE = __PRECACHE__;
 
@@ -105,6 +106,8 @@ self.addEventListener('install', event => {
                     const kept = await caches.match(entry.key, { ignoreVary: true });
                     return kept ? [entry.key, kept] : null;
                 }
+                // Not this account's to have (functions/_middleware.ts): the build goes in without it.
+                if (entry.optional && response.status === 404) return null;
                 throw new Error(`precache refused ${entry.fetch}: ${response.status} ${response.type} `
                     + `${response.headers.get('content-type') ?? ''}`);
             }

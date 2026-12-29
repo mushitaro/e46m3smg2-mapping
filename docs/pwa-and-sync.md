@@ -81,7 +81,7 @@ ACW 版は初めて開いたときに、サインインの有無にかかわら�
 一枚のダイアログで示します（`src/components/PreviewNoticeDialog.tsx`。家族の形、tsunagi-m-ux §6）。
 × も背景のタップも Escape も無く、出口は「同意して続ける」だけで、その間は後ろの `<main>` が `inert` です。
 
-- お知らせの確認は `localStorage` の `preview-notice:v2`（確認した時刻。ゲートを開いた 2026-12 から v2）。
+- お知らせの確認は `localStorage` の `preview-notice:v3`（確認した時刻。XDF を自分でセットする形にした 2026-12-29 から v3）。
   免責の同意は「今後表示しない」を付けたときだけ `disclaimer:v1` に残り、付けなければ次に開いたときにまた出ます。
   書けないときはそのページの間だけ通します
 - 送れなかった診断レコードは、この端末でアカウントが確かめられたことがあるときだけ outbox（`smg2-outbox`）に
@@ -185,7 +185,7 @@ npx wrangler d1 execute smg2-tuner-runs --remote --command "SELECT sha256, owner
 ## 配信
 
 ```
-https://e46m3smg2-mapping-preview.pages.dev   （ACW 版。誰でも開ける。`/factory/*` と `/xdf/*` は持ち主だけ）
+https://e46m3smg2-mapping-preview.pages.dev   （ACW 版。誰でも開ける。`/factory/*` は持ち主だけ、`/xdf/*` は設定に書いたアカウントだけ）
 ```
 
 ```bash
@@ -198,11 +198,12 @@ npm run deploy              # 関門 → ACW 版のビルド → wrangler pages 
 `gate:verify` が落ちる / `check-public-tree` が落ちる / 作業ツリーが汚れている（追跡外の CLAUDE.md と
 `.claude/` は除く）/ HEAD が `origin/main` と違う（リモートが無ければ「先に push」）/
 ビルドの `app-variant` が preview でない・名前が `A SMG2 MAP` / `app-label` が `ACW` でない・
-`sync-token` meta がある・手元の `.0DA` と `.xdf` が `out/` に無い /
+`sync-token` meta がある・手元の `.0DA` と `.xdf` が `out/` に無い / XDF のハッシュが `editions.json` に無い /
 `out/sw.js` の `SOURCE_ID` が今のソースのハッシュと違う。
 
 プロジェクトは **Fail closed** にします（関数の上限を超えたときに、ゲートを通らず資産がそのまま出るのを防ぐ）。
-シークレットは `M3_CLIENT_SECRET` だけで、m3 に登録した client `smg2-preview` のものです。
+シークレットは二つ：`M3_CLIENT_SECRET`（m3 に登録した client `smg2-preview` のもの）と、`OWN_DEVICE_ACCOUNTS`
+（XDF を届けるアカウントの番号。`docs/development.md`）。
 
 ### デプロイ前に見つかった不具合（記録）
 

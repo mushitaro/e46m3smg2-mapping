@@ -15,7 +15,8 @@
  */
 
 import { createGate } from './_owner-gate/gate';
-import { ownerOf, unauthorized } from './_owner-gate/owner';
+import { json, ownerOf, unauthorized } from './_owner-gate/owner';
+import { named, type OwnDevicesEnv } from './_ownDevices';
 
 const ICON_SIZES = ['512', '256', '192', '32', 'maskable-512', 'maskable-192'];
 
@@ -31,13 +32,15 @@ const gate = createGate({
 });
 
 /**
- * Served to a signed-in owner only, whether the gate is open or closed (operator, 2026-12-02; §2 of
- * THIRD-PARTY-NOTICES.md): BMW's factory calibrations and the MS4X Dev Team's XDFs. Nobody else gets
- * them by opening the address either. The app says what a sign-in adds.
+ * Other people's files, never for everyone, whether the gate is open or closed (operator, 2026-12-02;
+ * §2 of THIRD-PARTY-NOTICES.md). BMW's factory calibrations go to a signed-in owner. The MS4X Dev
+ * Team's XDFs go only to the accounts named for it (`_ownDevices.ts`; operator, 2026-12-29); everyone
+ * else sets their own file, and to them the address is a 404.
  */
 const OWNER_ONLY = ['/factory/', '/xdf/'];
+const NAMED_ONLY = '/xdf/';
 
-const ownerOnlyFiles: PagesFunction<unknown, string, Record<string, unknown>> = async context => {
+const ownerOnlyFiles: PagesFunction<OwnDevicesEnv, string, Record<string, unknown>> = async context => {
     // Decoded, backslashes read as slashes, case folded, and the folder looked for anywhere in the path:
     // the asset server is more forgiving than a prefix test (`/%5cfactory/...` and
     // `/x%2f..%2ffactory/...` reached the file under `wrangler pages dev`). No other address of this app
@@ -46,7 +49,11 @@ const ownerOnlyFiles: PagesFunction<unknown, string, Record<string, unknown>> = 
         // Byte by byte, not decodeURIComponent: that gives up on the whole path over one bad escape.
         .replace(/%([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
         .replaceAll('\\', '/').replace(/\/{2,}/g, '/').toLowerCase();
-    if (OWNER_ONLY.some(dir => path.includes(dir)) && !ownerOf(context.data)) return unauthorized();
+    if (OWNER_ONLY.some(dir => path.includes(dir))) {
+        const owner = ownerOf(context.data);
+        if (!owner) return unauthorized();
+        if (path.includes(NAMED_ONLY) && !named(context.env, owner.id)) return json({ error: 'not found' }, 404);
+    }
     return context.next();
 };
 

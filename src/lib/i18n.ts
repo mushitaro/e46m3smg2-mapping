@@ -25,6 +25,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ProbeWords } from './probeText';
+import type { XdfProblem } from './material/xdfFile';
 
 export type Lang = 'ja' | 'en';
 
@@ -196,8 +197,14 @@ export interface Catalog {
     // SYNC and CLOUD — the preview build only
     /** Hub notice after a read, on a build with no SYNC: what the next act is. */
     noticeExport: string;
-    /** The XDFs are not ours to hand to everyone; without a sign-in the image is kept, not decoded. */
-    definitionSignIn: string;
+    /** The XDFs are not ours to hand out: a person sets their own, and reading and EXPORT work without. */
+    xdfNote: string;
+    /** After an image is opened that no definition here can decode: where to look. */
+    xdfNeeded: string;
+    xdfProblem: Record<XdfProblem, string>;
+    /** The file was fine and is kept, but the image in hand needs the other one. */
+    xdfOtherLength: (needed: string) => string;
+    xdfNotKept: (why: string) => string;
     syncExpired: string;
     syncTooLarge: string;
     syncOffline: string;
@@ -216,6 +223,8 @@ export interface Catalog {
     restored: (cells: number, skipped: number) => string;
     restoreCorrupt: string;
     restoreFailed: string;
+    /** The image came back; its edits need the definition. */
+    restoredWithoutEdits: string;
     reauthUnsaved: string;
     /**
      * The header's notice while the sign-in has lapsed, in two halves: a phone sets them as its two
@@ -423,9 +432,19 @@ const EN: Catalog = {
         + 'dump is still the program area, which is what the disassembly needs.',
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
-    definitionSignIn:
-        'Kept on this device; EXPORT saves it to a file. Decoding and editing with the XDF, and comparing '
-        + 'with STOCK, are there once you sign in.',
+    xdfNeeded: 'Kept on this device. To decode it, set the XDF in STARTUP, under DEFINITION.',
+    xdfNote:
+        'Decoding and editing the calibration takes the MS4X Dev Team’s definition file (XDF), which this app does '
+        + 'not include. Reading from the car and EXPORT work without it. The file you choose is read and '
+        + 'kept on this device only, and sent nowhere.',
+    xdfProblem: {
+        'web-page': 'This is a web page, not the file. Download the file itself, then choose it.',
+        'other-edition': 'This is not the SMG II 510 definition this app was checked with, so it is not opened: '
+            + 'an address that moved would still read as a plausible number.',
+        'not-a-definition': 'This is not a definition file (XDF).',
+    },
+    xdfOtherLength: needed => `Kept. The image open now needs the other one: ${needed}.`,
+    xdfNotKept: why => `It could not be kept on this device: ${why}`,
     syncExpired:
         'Sign in to use SYNC. Nothing was sent, and the session is safe on this device — SIGN IN is '
         + 'offered once the cable is disconnected.',
@@ -451,6 +470,7 @@ const EN: Catalog = {
         + (skipped ? ` ${skipped} cell(s) did not match this image and were left out.` : ''),
     restoreCorrupt: 'The cloud copy does not hash to its own SHA-256, so it was not restored.',
     restoreFailed: 'The cloud copy could not be read. Nothing on this device changed.',
+    restoredWithoutEdits: 'Restored the image without its edits. Set the XDF, then RESTORE again to bring them back.',
     reauthUnsaved:
         'Signing in leaves this page for m3 and comes back. Your edits are kept on this '
         + 'device. Go now?',
@@ -658,9 +678,19 @@ const JA: Catalog = {
         + '途中で切れたダンプでもプログラム領域は入っており、逆アセンブルに必要なのはそこです。',
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
-    definitionSignIn:
-        'この端末に残り、EXPORT でファイルに書き出せます。XDF での解読・編集と、STOCK との比較は、'
-        + 'サインインすると使えます。',
+    xdfNeeded: 'この端末に残しました。解読するには、STARTUP の DEFINITION で XDF をセットしてください。',
+    xdfNote:
+        '較正の解読と編集には、MS4X Dev Team の定義ファイル（XDF）が要ります。このアプリには入っていません。'
+        + '車からの読み出しと EXPORT は、無くても使えます。'
+        + '選んだファイルはこの端末の中だけで読んで保存し、どこにも送りません。',
+    xdfProblem: {
+        'web-page': 'これはウェブページで、定義ファイルではありません。ファイルそのものをダウンロードしてから選んでください。',
+        'other-edition': 'このアプリで確かめた SMG II 510 の定義ではないので、開きません。'
+            + 'アドレスが違っていても、値はそれらしく見えてしまうためです。',
+        'not-a-definition': '定義ファイル（XDF）ではありません。',
+    },
+    xdfOtherLength: needed => `保存しました。いま開いているイメージには、もう一つの ${needed} が要ります。`,
+    xdfNotKept: why => `この端末に保存できませんでした：${why}`,
     syncExpired:
         'SYNC は、サインインすると使えます。何も送信していません。セッションはこの端末に残っています。'
         + 'ケーブルを外している間、SIGN IN が出ます。',
@@ -685,6 +715,7 @@ const JA: Catalog = {
         + (skipped ? `このイメージと合わない ${skipped} セルは含めていません。` : ''),
     restoreCorrupt: 'クラウドの控えが自分の SHA-256 と一致しないため、復元しませんでした。',
     restoreFailed: 'クラウドの控えを読めませんでした。この端末では何も変わっていません。',
+    restoredWithoutEdits: 'イメージだけ復元しました。編集は、XDF をセットしてからもう一度 RESTORE を押すと戻ります。',
     reauthUnsaved: 'サインインは、m3 を経由してこのページに戻ります。編集はこの端末に残ります。進みますか？',
     lapsedNotice: ['サインインが切れ、', '更新が届きません。'],
     lapsedHint:
