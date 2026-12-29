@@ -23,8 +23,8 @@ const TEMPLATE = join(ROOT, 'scripts', 'sw.template.js');
 /**
  * What must be present for the app to start with no network.
  *
- * The XDF definitions are in here on purpose: without them the app opens and can do nothing with a
- * .bin, which is the state that looks like a bug rather than like being offline.
+ * The XDF definitions are in here for the accounts named for them (functions/_ownDevices.ts): a device
+ * whose sign-in lapses before the first sync of a new build still opens an image offline.
  */
 const PRECACHE_EXTENSIONS = new Set(['.html', '.js', '.css', '.woff2', '.webmanifest', '.png', '.svg', '.xdf']);
 
@@ -85,8 +85,8 @@ for (const file of files.sort()) {
     const ext = dot === -1 ? '' : rel.slice(dot);
     if (!PRECACHE_EXTENSIONS.has(ext)) continue;
     if (SKIP_PATTERNS.some(p => p.test(rel))) continue;
-    // The XDFs are for signed-in owners (functions/_middleware.ts): for everyone else the build has to
-    // install without them.
+    // The XDFs are for the accounts named for them (functions/_middleware.ts): for everyone else the
+    // build has to install without them.
     precache.push({ key: rel, fetch: fetchPathOf(rel), ...(rel.startsWith('/xdf/') ? { optional: true } : {}) });
     hash.update(rel).update(readFileSync(file));
 }

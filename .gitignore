@@ -39,3 +39,6 @@ packages/xdf-engine/fixtures/*.xdf
 
 # Local tooling state.
 .claude/
+
+# npm run e2e
+/e2e-report/

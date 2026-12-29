@@ -25,6 +25,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ProbeWords } from './probeText';
+import type { XdfProblem } from './material/xdfFile';
 
 export type Lang = 'ja' | 'en';
 
@@ -163,7 +164,6 @@ export interface Catalog {
     phZbNumber: string;
     undocumentedBitsNote: string;
     addedByCatalog: string;
-    dropHint: string;
     offlineBuildNote: string;
     noItemsMatch: string;
     pickAnItem: string;
@@ -196,8 +196,12 @@ export interface Catalog {
     // SYNC and CLOUD — the preview build only
     /** Hub notice after a read, on a build with no SYNC: what the next act is. */
     noticeExport: string;
-    /** The XDFs are not ours to hand to everyone; without a sign-in the image is kept, not decoded. */
-    definitionSignIn: string;
+    /** The XDFs are not ours to hand out: a person sets their own, and reading and EXPORT work without. */
+    xdfNote: string;
+    xdfProblem: Record<XdfProblem, string>;
+    /** The file was fine and is kept, but the image in hand needs the other one. */
+    xdfOtherLength: string;
+    xdfNotKept: (why: string) => string;
     syncExpired: string;
     syncTooLarge: string;
     syncOffline: string;
@@ -216,6 +220,8 @@ export interface Catalog {
     restored: (cells: number, skipped: number) => string;
     restoreCorrupt: string;
     restoreFailed: string;
+    /** The image came back; its edits need the definition. */
+    restoredWithoutEdits: string;
     reauthUnsaved: string;
     /**
      * The header's notice while the sign-in has lapsed, in two halves: a phone sets them as its two
@@ -391,7 +397,6 @@ const EN: Catalog = {
         + 'could not be attributed to it. They are shown because rendering only the documented '
         + 'bits would imply the rest are zero.',
     addedByCatalog: 'Added by this project, not by the community definition. TunerPro will not show it.',
-    dropHint: 'Drop a .bin here, or click to choose one.',
     offlineBuildNote: 'The browser reports no network, so every file is being served from the cache and this build cannot change — a redeploy will not reach this tab until it is online again and reloaded.',
     noItemsMatch: 'Nothing matches. Clear the search or the category to see the rest.',
     pickAnItem: 'Pick a parameter from the list to read and edit it.',
@@ -423,9 +428,14 @@ const EN: Catalog = {
         + 'dump is still the program area, which is what the disassembly needs.',
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
-    definitionSignIn:
-        'Kept on this device; EXPORT saves it to a file. Decoding and editing with the XDF, and comparing '
-        + 'with STOCK, are there once you sign in.',
+    xdfNote: 'The definition file by the MS4X Dev Team. It stays on this device.',
+    xdfProblem: {
+        'web-page': 'That is a web page. Choose the file itself.',
+        'other-edition': 'That edition has not been checked with this app, so it is not used.',
+        'not-a-definition': 'That is not an XDF.',
+    },
+    xdfOtherLength: 'That one is for the other image size. This image needs the file named above.',
+    xdfNotKept: why => `It could not be kept on this device: ${why}`,
     syncExpired:
         'Sign in to use SYNC. Nothing was sent, and the session is safe on this device — SIGN IN is '
         + 'offered once the cable is disconnected.',
@@ -451,6 +461,7 @@ const EN: Catalog = {
         + (skipped ? ` ${skipped} cell(s) did not match this image and were left out.` : ''),
     restoreCorrupt: 'The cloud copy does not hash to its own SHA-256, so it was not restored.',
     restoreFailed: 'The cloud copy could not be read. Nothing on this device changed.',
+    restoredWithoutEdits: 'Restored the image without its edits. Set the XDF, then RESTORE again to bring them back.',
     reauthUnsaved:
         'Signing in leaves this page for m3 and comes back. Your edits are kept on this '
         + 'device. Go now?',
@@ -626,7 +637,6 @@ const JA: Catalog = {
         + '効いたかどうかを確かめる手段もないため、あとで車が変わってもそれに帰属できません。'
         + '文書化された分だけを描くと残りがゼロだと言っていることになるので、全ビットを出しています。',
     addedByCatalog: 'コミュニティ定義には無く、本プロジェクトが追加した項目です。TunerPro には表示されません。',
-    dropHint: '.bin をここにドロップ、またはクリックして選択します。',
     offlineBuildNote: 'ブラウザがネットワーク無しと報告しています。すべてキャッシュから配信されているため、このビルドは変わりません。再デプロイしても、オンラインに戻して読み込み直すまでこのタブには届きません。',
     noItemsMatch: '該当がありません。検索かカテゴリを解除すると残りが出ます。',
     pickAnItem: '一覧からパラメータを選ぶと、読み取りと編集ができます。',
@@ -658,9 +668,14 @@ const JA: Catalog = {
         + '途中で切れたダンプでもプログラム領域は入っており、逆アセンブルに必要なのはそこです。',
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
-    definitionSignIn:
-        'この端末に残り、EXPORT でファイルに書き出せます。XDF での解読・編集と、STOCK との比較は、'
-        + 'サインインすると使えます。',
+    xdfNote: 'MS4X Dev Team の定義ファイルです。端末の外には送りません。',
+    xdfProblem: {
+        'web-page': 'ウェブページです。ファイルそのものを選んでください。',
+        'other-edition': 'このアプリで確かめていない版なので、使いません。',
+        'not-a-definition': 'XDF ではありません。',
+    },
+    xdfOtherLength: 'もう一つの大きさ用のファイルです。このイメージには、上の名前のファイルが要ります。',
+    xdfNotKept: why => `この端末に保存できませんでした：${why}`,
     syncExpired:
         'SYNC は、サインインすると使えます。何も送信していません。セッションはこの端末に残っています。'
         + 'ケーブルを外している間、SIGN IN が出ます。',
@@ -685,6 +700,7 @@ const JA: Catalog = {
         + (skipped ? `このイメージと合わない ${skipped} セルは含めていません。` : ''),
     restoreCorrupt: 'クラウドの控えが自分の SHA-256 と一致しないため、復元しませんでした。',
     restoreFailed: 'クラウドの控えを読めませんでした。この端末では何も変わっていません。',
+    restoredWithoutEdits: 'イメージだけ復元しました。編集は、XDF をセットしてからもう一度 RESTORE を押すと戻ります。',
     reauthUnsaved: 'サインインは、m3 を経由してこのページに戻ります。編集はこの端末に残ります。進みますか？',
     lapsedNotice: ['サインインが切れ、', '更新が届きません。'],
     lapsedHint:

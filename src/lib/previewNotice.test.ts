@@ -136,24 +136,24 @@ describe('the preview notice', () => {
         page('preview');
         const kept = storage();
         const notice = await import('./previewNotice');
-        expect(notice.NOTICE_KEY).toBe('preview-notice:v2');
+        expect(notice.NOTICE_KEY).toBe('preview-notice:v3');
         expect(notice.noticeRequired()).toBe(true);
         expect(notice.syncAllowed()).toBe(false);
 
         notice.confirmNotice();
-        expect(kept.setItem).toHaveBeenCalledWith('preview-notice:v2', expect.any(String));
+        expect(kept.setItem).toHaveBeenCalledWith('preview-notice:v3', expect.any(String));
         expect(notice.noticeRequired()).toBe(false);
         expect(notice.syncAllowed()).toBe(true);
     });
 
     it('is not asked again while both keys are there — and is, for any other version of either', async () => {
         page('preview');
-        storage({ 'preview-notice:v2': '2026-12-02T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
+        storage({ 'preview-notice:v3': '2026-12-02T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
         expect((await import('./previewNotice')).noticeRequired()).toBe(false);
 
-        // Confirmed before the build opened: the new text has not been read.
+        // Confirmed before the XDF became the reader's own to set: the new text has not been read.
         vi.resetModules();
-        storage({ 'preview-notice:v1': '2026-09-24T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
+        storage({ 'preview-notice:v2': '2026-12-02T00:00:00.000Z', 'disclaimer:v1': '2026-12-02T00:00:00.000Z' });
         expect((await import('./previewNotice')).noticeRequired()).toBe(true);
     });
 
@@ -389,7 +389,9 @@ describe('the gate, as this app builds it', () => {
         return (await run(0)).status;
     }
     const OPEN = { GATE_MODE: 'open' };
-    const OWNER = { GATE_DEV_ACCOUNT: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+    const ANYONE = { GATE_DEV_ACCOUNT: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+    /** Signed in, and named for the XDFs too. */
+    const OWNER = { ...ANYONE, OWN_DEVICE_ACCOUNTS: ANYONE.GATE_DEV_ACCOUNT };
 
     it('opens the app to everyone, and only with the setting', async () => {
         expect(await through('/', OPEN)).toBe(200);
@@ -409,6 +411,15 @@ describe('the gate, as this app builds it', () => {
         for (const path of NOT_OURS) {
             expect(await through(path, OPEN), path).toBe(401);
             expect(await through(path, { ...OPEN, ...OWNER }), path).toBe(200);
+        }
+    });
+
+    it('gives the XDFs to the accounts named for them only; to any other signed-in owner they are not there', async () => {
+        for (const path of [...NOT_OURS, ...SPELLED_AROUND]) {
+            const xdf = /xdf|%78df|%58df|%58%44%46/i.test(path);
+            for (const accounts of ['', 'aaaaaaaa, somebody-else']) {
+                expect(await through(path, { ...OPEN, ...ANYONE, OWN_DEVICE_ACCOUNTS: accounts }), path).toBe(xdf ? 404 : 200);
+            }
         }
     });
 
@@ -447,7 +458,7 @@ describe('the gate, as this app builds it', () => {
             vi.stubGlobal('fetch', vi.fn(async () => answer()));
             // A token of its own each time: the gate remembers the ones it let in for a minute.
             const cookie = `__Host-owner=${'abcd'[n++].repeat(43)}`;
-            expect(await through('/xdf/Siemens_SMG_II_510_24K.xdf', OPEN, cookie), what).toBe(status);
+            expect(await through('/xdf/Siemens_SMG_II_510_24K.xdf', { ...OPEN, OWN_DEVICE_ACCOUNTS: OWNER.OWN_DEVICE_ACCOUNTS }, cookie), what).toBe(status);
             expect(await through('/factory/Y7843259.0DA', OPEN, cookie), what).toBe(status);
             expect(await through('/', OPEN, cookie), `${what}: the app itself`).toBe(200);
         }

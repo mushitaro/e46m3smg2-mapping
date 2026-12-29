@@ -92,6 +92,7 @@ export const C = {
     // Buttons
     bPractice: 'PRACTICE MODE',
     bChooseBin: 'CHOOSE .BIN',
+    bChooseXdf: 'CHOOSE .XDF',
     bUseIt: 'USE IT',
     bExport: 'EXPORT',
     bClear: 'CLEAR',
@@ -147,6 +148,7 @@ export const C = {
 
     // Empty states — uppercase-technical by house rule, "AWAITING …" not "Nothing here yet".
     awaitingImage: 'AWAITING BINARY FILE',
+    awaitingXdf: 'AWAITING XDF',
     awaitingParameter: 'NO PARAMETER SELECTED',
     awaitingLog: 'NO TELEGRAMS YET',
     noMatch: 'NO MATCH',

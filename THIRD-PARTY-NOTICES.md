@@ -64,9 +64,11 @@ the SMG II 510 calibration, authored by the **MS4X Dev Team** and supplied by Ol
 `<description>` inside each file). They are **not redistributed here** — `public/xdf/` and
 `packages/xdf-engine/fixtures/*.xdf` are gitignored.
 
-The app reads them at runtime (without them it can read and export an image but cannot decode
-it), and the tests assert on their exact contents; those tests skip when the files are absent.
-The maintainer's ACW build carries them, for signed-in owners only.
+The app does not hand them out. A person sets their own copy in the app, where it is checked and
+kept on that device only; without one the app can read and export an image but cannot decode it. The
+maintainer's own devices get a copy from the ACW build and its database, which answer only the
+accounts named in the deployment's settings (`functions/_ownDevices.ts`). The tests that assert on
+the files' exact contents skip when the files are absent.
 
 What IS committed and derived from them: `src/lib/smg2-catalog/` — this project's corrections to
 the definition. Each entry names an item by its `uniqueId`, states the vendor's value it expects

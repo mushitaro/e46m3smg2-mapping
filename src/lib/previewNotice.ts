@@ -18,8 +18,8 @@
  * each row; the policy lists the same things at length. A change to either payload is a change to
  * this text and to that list, and a new key below.
  *
- * **Confirmed once per browser, under a versioned key.** `v2` since the build opened: everyone reads
- * the new text once. A key that is missing — or storage that refuses to be read — means not
+ * **Confirmed once per browser, under a versioned key.** `v3` since the XDF became the
+ * reader's own to set (operator, 2026-12-29): everyone reads the new text once. A key that is missing — or storage that refuses to be read — means not
  * confirmed. A key that cannot be WRITTEN still lets the reader through for this page's life.
  *
  * **The disclaimer's answer is kept only when asked to.** 今後表示しない, ticked, keeps it under its own
@@ -37,7 +37,7 @@ import type { Lang } from './i18n';
 import { isPreviewBuild } from './owner-sync';
 
 /** Where the confirmation is kept. The version is in the name, so a new notice is a new key. */
-export const NOTICE_KEY = 'preview-notice:v2';
+export const NOTICE_KEY = 'preview-notice:v3';
 
 /** Where the disclaimer's answer is kept, when 今後表示しない was ticked. A changed text is a new key. */
 export const DISCLAIMER_KEY = 'disclaimer:v1';
@@ -93,7 +93,7 @@ export const DISCLAIMER: Record<Lang, DisclaimerText> = {
 export interface PreviewNoticeText {
     /** Open to everyone; nothing sent while not signed in. */
     open: string;
-    /** What works without a sign-in, and what one adds — the XDFs and BMW's files are for owners only. */
+    /** What works as it is, what takes the reader's own XDF, and what a sign-in adds. */
     limits: string;
     /** Who the AI features are for. */
     ai: string;
@@ -121,7 +121,7 @@ export interface PreviewNoticeText {
 export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
     ja: {
         open: ACW_COPY.ja.open,
-        limits: 'サインインしていないときにできるのは、車からの読み出しとファイルへの書き出しまでです。XDF での解読・編集と、STOCK との比較は、サインインすると使えます。',
+        limits: '車からの読み出しとファイルへの書き出しは、そのまま使えます。較正の解読と編集には、ご自身で用意した定義ファイル（XDF）が要ります。STOCK との比較は、サインインすると使えます。',
         ai: ACW_COPY.ja.ai(AI_FEATURES.ja),
         lead: ACW_COPY.ja.sentWhenSignedIn,
         sessionsTitle: '保存したセッション',
@@ -142,7 +142,7 @@ export const PREVIEW_NOTICE: Record<Lang, PreviewNoticeText> = {
     },
     en: {
         open: ACW_COPY.en.open,
-        limits: 'Without a sign-in it reads from the car and saves to a file. Decoding and editing with the XDF, and comparing with STOCK, are there once you sign in.',
+        limits: 'It reads from the car and saves to a file as it is. Decoding and editing the calibration takes a definition file (XDF) of your own. Comparing with STOCK is there once you sign in.',
         ai: ACW_COPY.en.ai(AI_FEATURES.en),
         lead: ACW_COPY.en.sentWhenSignedIn,
         sessionsTitle: 'Sessions you save',

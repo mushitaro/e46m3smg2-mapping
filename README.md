@@ -17,7 +17,8 @@ Reads the calibration of the BMW E46 M3's SMG II transmission ECU (Siemens SMG2,
 
 - Runs on: a PC (Chrome or Edge, Web Serial) or Android (Chrome, WebUSB). Not on iOS, which has neither. `/link-check` in the app says which route your device has.
 - Needs: a K+DCAN cable with the ignition on and the engine stopped — or only a file you already have.
-- Without a sign-in: reading from the car and saving to a file. Decoding and editing with the XDF, and comparing with STOCK, are there once you sign in.
+- To decode and edit the calibration: the MS4X Dev Team's definition file for the SMG II 510 (XDF), which the app does not include. CALIBRATION asks for yours once an image is open; it stays on your device. Reading from the car and saving to a file work without it.
+- Comparing with STOCK is there once you sign in.
 - No car at hand: PRACTICE MODE on the hub runs the whole path against a simulated ECU.
 
 ## With your AI
@@ -49,7 +50,7 @@ With MOROMI, signed in, also:
 - **Check a write before anyone makes one** (FLASH): the preconditions, and what would be erased. Nothing is written.
 - **SYNC** a session (the file, how it was read, your edits) to your account, to open on another device. A record of each read and failure is filed, so that a fault can be looked into.
 
-The XDFs and the factory calibrations are other people's, and are served to signed-in owners only.
+The XDFs and the factory calibrations are other people's. The app does not hand out the XDFs; the factory calibrations are served to signed-in owners only.
 
 ## Safety
 

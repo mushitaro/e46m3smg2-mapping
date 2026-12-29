@@ -50,7 +50,13 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
   新しく足す経路もこれを通す（`previewNotice.test.ts` が見る）。送る中身を変えたら、お知らせの文面と
   プライバシーポリシーの `#preview` を一緒に直し、キーの版を上げる。
 - MOROMI の案内は STARTUP › CLOUD（サインインの所）の一行だけ。ほかの所に置かない。
-- `/factory/*` と `/xdf/*` は、ゲートが開いていても持ち主にだけ出す（`functions/_middleware.ts` の `OWNER_ONLY`）。
+- `/factory/*` は、ゲートが開いていても、サインインした持ち主にだけ出す（`functions/_middleware.ts` の `OWNER_ONLY`）。
+- **XDF はアプリから配らない**（運営者、2026-12-29）。利用者は CALIBRATION（値が出る所）で自分のファイルをセットし、
+  そのファイルは端末の外へ送らない。`/xdf/*` と `/api/definitions` が答えるのは、配信先の設定
+  `OWN_DEVICE_ACCOUNTS` に書いたアカウントだけ（`functions/_ownDevices.ts`）。アカウントの番号をこのリポジトリに書かない。
+- 定義の読み込みは `src/lib/material/`：読む順は `sources.ts`（アカウントの写し、自分のファイル、サーバー）、
+  開いてよい版は `xdfFile.ts` の `openXdf` 一箇所。`port.ts` は TUNER の `src/lib/material/port.ts` の写しで、
+  ここで直さない（`material.test.ts` がハッシュを見る）。XDF を替えたら `npm run xdf:editions` と `XDF_REVISION`。
 - デプロイは `npm run deploy` だけ。`wrangler pages deploy` を直接叩かない。
 - `public/factory/`（BMW の工場較正）と `public/xdf/`（第三者の XDF）は手元にだけ置くファイルで、
   git に入れない（`.gitignore` 済み、`npm run check:public-tree` とデプロイの砦が検査する）。
