@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.3.0, english df8819ca3668 -->
+<!-- readme: reviewed 0.3.0, english d07bda4ada86 -->
 
 BMW E46 M3 の SMG II 変速機 ECU（Siemens SMG2、software 510、DS2 `0x32`）の較正を車から読み出し、名前の付いた値として見せ、編集したものをファイルに書き出します。TSUNAGI///M の MAPPING のツールです。
 
@@ -78,6 +78,7 @@ npm install
 npm run hooks:install      # 最初に一度：コミット前に check-public-tree
 npm run dev                # http://localhost:5047（画面だけ）
 npm test
+npm run e2e                # 接続から保存まで、画面のボタンで通す（模擬の車）
 npm run typecheck          # アプリと functions/
 npm run gate:verify        # ゲートが正本と同じか
 npm run check:public-tree  # 入れてはいけないものが git に無いか

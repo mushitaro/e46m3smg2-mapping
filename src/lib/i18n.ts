@@ -138,7 +138,10 @@ export interface Catalog {
     verify: string;
     noticeReadFull: (min: string) => string;
     noticeReadFullVerify: (min: string) => string;
-    partialKept: (bytes: string) => string;
+    /** `why` is a sentence, or null when the operator pressed STOP: a decision, not a fault. */
+    partialKept: (bytes: string, why: string | null) => string;
+    readFailed: (reason: string) => string;
+    linkTrouble: Record<'lost' | 'silent', string>;
     shareBusy: string;
     shareDone: (kib: string) => string;
     sharePractice: string;
@@ -348,7 +351,12 @@ const EN: Catalog = {
     verify: 'Verify (2 passes)',
     noticeReadFull: m => `524,288 bytes, single pass, NOT verified. About ${m} minutes at 9600.`,
     noticeReadFullVerify: m => `524,288 bytes, read twice and compared. About ${m} minutes at 9600.`,
-    partialKept: b => `The read failed but ${b} bytes arrived and were kept. Marked PARTIAL.`,
+    partialKept: (b, why) => `${why ?? 'Stopped.'} ${b} bytes arrived and were kept. Marked PARTIAL.`,
+    readFailed: reason => `The read failed (${reason}).`,
+    linkTrouble: {
+        lost: 'The cable was unplugged or stopped responding. Plug it in again, then CONNECT.',
+        silent: 'The SMG II did not answer. Check the ignition and the plug at the car.',
+    },
     shareBusy: 'Compressing and uploading…',
     shareDone: k => `Uploaded ${k} KiB. Pull it with \`npm run pull\`.`,
     sharePractice:
@@ -585,7 +593,12 @@ const JA: Catalog = {
     verify: '検証（2 パス）',
     noticeReadFull: m => `524,288 バイトを 1 パスで読みます（未検証）。9600 で約 ${m} 分。`,
     noticeReadFullVerify: m => `524,288 バイトを 2 回読んで照合します。9600 で約 ${m} 分。`,
-    partialKept: b => `読み取りは失敗しましたが、届いた ${b} バイトを保持しました（PARTIAL）。`,
+    partialKept: (b, why) => `${why ?? '読み取りを止めました。'}届いた ${b} バイトを保持しました（PARTIAL）。`,
+    readFailed: reason => `読み取りに失敗しました（${reason}）。`,
+    linkTrouble: {
+        lost: 'ケーブルが抜けたか、応答しなくなりました。差し直して CONNECT を押してください。',
+        silent: 'SMG II が答えません。イグニッションと、車側の差し込みを確かめてください。',
+    },
     shareBusy: '圧縮してアップロード中…',
     shareDone: k => `${k} KiB を送信しました。\`npm run pull\` で取り出せます。`,
     sharePractice:

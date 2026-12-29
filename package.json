@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p functions",
     "test": "vitest run",
     "test:watch": "vitest",
+    "e2e": "node --no-warnings --experimental-strip-types --experimental-transform-types --import ./tools/register-ts.mjs tools/e2e/run.mjs",
     "verify:vendor": "node scripts/vendor.mjs",
     "verify:ported": "node scripts/verify-ported.mjs",
     "preview": "wrangler pages dev out --port 5048",

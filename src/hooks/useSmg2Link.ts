@@ -62,6 +62,8 @@ export type ConnectMode = RouteKind | 'practice';
 
 export type { TransportAvailability } from '@tsunagi/ds2-transport';
 
+export type LinkTrouble = 'lost' | 'silent';
+
 export interface Smg2LinkState {
     readonly phase: LinkPhase;
     readonly practice: boolean;
@@ -72,6 +74,12 @@ export interface Smg2LinkState {
     readonly transportNote: string;
     readonly supported: boolean;
     readonly error: string | null;
+    /**
+     * What `error` was about, where the link knows it. `lost`: the cable went away by itself, and the
+     * phase is `disconnected`. `silent`: the cable is there and the SMG II did not answer. The screen has
+     * a sentence for each; `error` is the technical one.
+     */
+    readonly trouble: LinkTrouble | null;
     /**
      * The segment and base reads will use. Null means nothing usable was found.
      *
@@ -124,6 +132,9 @@ export interface Smg2LinkApi extends Smg2LinkState {
         read: ReadResult;
         verified: boolean;
         partial: boolean;
+        trouble: LinkTrouble | null;
+        /** Why a partial read ended. Null when it is whole, or when the operator stopped it. */
+        reason: string | null;
     } | null>;
     clearError(): void;
     /** Adopt a candidate by hand, from the probe list. Marks the address space unconfirmed. */
@@ -143,6 +154,7 @@ export function useSmg2Link(): Smg2LinkApi {
         transportNote: '',
         supported: true,
         error: null,
+        trouble: null,
         addressSpace: null,
         addressSpaceConfidence: 'none',
         probeReport: null,
@@ -169,6 +181,8 @@ export function useSmg2Link(): Smg2LinkApi {
      * that created it. Anything a long operation has to check reads this, not `state`.
      */
     const phaseRef = useRef<LinkPhase>('disconnected');
+    /** What the link last said about the line. Set by its event, before the request that met it fails. */
+    const troubleRef = useRef<LinkTrouble | null>(null);
 
     const setPhase = useCallback((phase: LinkPhase) => {
         phaseRef.current = phase;
@@ -191,16 +205,39 @@ export function useSmg2Link(): Smg2LinkApi {
         }));
     }, []);
 
+    /**
+     * If the cable is gone, say so and let go of it.
+     *
+     * Staying `connected` offered RE-READ, which could not work until the person thought of pressing
+     * DISCONNECT first.
+     */
+    const dropIfLost = useCallback((message: string): boolean => {
+        const smg2 = smg2Ref.current;
+        if (troubleRef.current !== 'lost' || !smg2) return false;
+        smg2Ref.current = null;
+        setPhase('disconnected');
+        setState(s => ({
+            ...s, trouble: 'lost', error: message, addressSpace: null, addressSpaceConfidence: 'none',
+            probeReport: null, progress: null, manufacturerData: null, transport: null,
+        }));
+        append(`the cable is gone: ${message}`);
+        smg2.disconnect().catch(() => { /* it is gone; there is nothing left to close */ });
+        return true;
+    }, [append, setPhase]);
+
     // Keep-alive. Only while genuinely idle on a connection: the link would serialise it anyway, but
     // sending one behind a read just adds an exchange to a queue that is already the slowest thing
     // in the app.
     useEffect(() => {
         if (state.phase !== 'connected') return;
         const timer = setInterval(() => {
-            if (phaseRef.current === 'connected') void smg2Ref.current?.keepAlive();
+            if (phaseRef.current !== 'connected') return;
+            void smg2Ref.current?.keepAlive().then(() => {
+                if (phaseRef.current === 'connected') dropIfLost('noticed while nothing was being read');
+            });
         }, KEEP_ALIVE_INTERVAL_MS);
         return () => clearInterval(timer);
-    }, [state.phase]);
+    }, [state.phase, dropIfLost]);
 
     const connect = useCallback(async (requested: ConnectMode | 'auto') => {
         if (phaseRef.current !== 'disconnected') return;
@@ -213,7 +250,7 @@ export function useSmg2Link(): Smg2LinkApi {
 
         setPhase('connecting');
         setState(s => ({
-            ...s, error: null, practice, transports: available,
+            ...s, error: null, trouble: null, practice, transports: available,
             transportNote: describeTransport(available),
             transport: kind === 'none' ? null : kind,
         }));
@@ -241,7 +278,10 @@ export function useSmg2Link(): Smg2LinkApi {
                 append('Web Serial. Pick the K+DCAN cable’s COM port when the chooser opens.');
             }
 
-            const smg2 = new Smg2ReadLink(traced);
+            troubleRef.current = null;
+            const smg2 = new Smg2ReadLink(traced, {
+                onEvent: event => { if (event.kind === 'lost' || event.kind === 'silent') troubleRef.current = event.kind; },
+            });
             await smg2.connect();
 
             smg2Ref.current = smg2;
@@ -279,8 +319,9 @@ export function useSmg2Link(): Smg2LinkApi {
     const probe = useCallback(async (expectedZbNumber?: string) => {
         const smg2 = smg2Ref.current;
         if (!smg2 || phaseRef.current !== 'connected') return null;
+        troubleRef.current = null;
         setPhase('probing');
-        setState(s => ({ ...s, error: null }));
+        setState(s => ({ ...s, error: null, trouble: null }));
         try {
             let manufacturerData: string | null = null;
             try {
@@ -304,6 +345,7 @@ export function useSmg2Link(): Smg2LinkApi {
                     `base 0x${c.baseAddress.toString(16).padStart(6, '0')} -> ` +
                     `${Math.round(c.score * 100)}% (${c.reasons[0] ?? ''})`),
             });
+            if (dropIfLost('during the probe')) return null;
             append(`probe result: ${report.summary}`);
             setPhase('connected');
             setState(s => ({
@@ -322,9 +364,10 @@ export function useSmg2Link(): Smg2LinkApi {
                 lastFailure: { kind: 'probe', message, at: Date.now() },
             }));
             append(`probe failed: ${message}`);
+            dropIfLost(message);
             return null;
         }
-    }, [append, setPhase, state.practice]);
+    }, [append, dropIfLost, setPhase, state.practice]);
 
     const read = useCallback(async (scope: ReadScope, verify: boolean) => {
         const smg2 = smg2Ref.current;
@@ -335,8 +378,9 @@ export function useSmg2Link(): Smg2LinkApi {
         const base = addressSpace.baseAddress + region.start;
 
         const startedAt = Date.now();
+        troubleRef.current = null;
         setPhase('reading');
-        setState(s => ({ ...s, error: null, progress: null, verifiedByReread: null }));
+        setState(s => ({ ...s, error: null, trouble: null, progress: null, verifiedByReread: null }));
         try {
             append(`reading ${region.length.toLocaleString()} bytes at 0x${base.toString(16)}` +
                 (verify ? ' (pass 1 of 2)' : ' (single pass, not verified)'));
@@ -351,7 +395,7 @@ export function useSmg2Link(): Smg2LinkApi {
             if (!verify) {
                 setPhase('connected');
                 setState(s => ({ ...s, lastRead: first, verifiedByReread: null }));
-                return { bytes: first.bytes, read: first, verified: false, partial: false };
+                return { bytes: first.bytes, read: first, verified: false, partial: false, trouble: null, reason: null };
             }
 
             // One read cannot establish that a read is correct. A second pass cannot prove it
@@ -381,7 +425,7 @@ export function useSmg2Link(): Smg2LinkApi {
 
             append('both passes are byte-identical');
             setState(s => ({ ...s, lastRead: first, verifiedByReread: true }));
-            return { bytes: first.bytes, read: first, verified: true, partial: false };
+            return { bytes: first.bytes, read: first, verified: true, partial: false, trouble: null, reason: null };
         } catch (error) {
             setPhase('connected');
             const message = (error as Error).message;
@@ -390,8 +434,9 @@ export function useSmg2Link(): Smg2LinkApi {
             // that a diagnostic upload would then report as the ECU misbehaving.
             setState(s => cancelled
                 ? { ...s, error: null }
-                : { ...s, error: message, lastFailure: { kind: 'read', message, at: Date.now() } });
+                : { ...s, error: message, trouble: troubleRef.current, lastFailure: { kind: 'read', message, at: Date.now() } });
             append(cancelled ? 'read stopped by the operator' : `read failed: ${message}`);
+            dropIfLost(message);
 
             /**
              * Hand back what did arrive.
@@ -419,11 +464,13 @@ export function useSmg2Link(): Smg2LinkApi {
                     },
                     verified: false,
                     partial: true,
+                    trouble: troubleRef.current,
+                    reason: cancelled ? null : message,
                 };
             }
             return null;
         }
-    }, [append, setPhase, state.addressSpace]);
+    }, [append, dropIfLost, setPhase, state.addressSpace]);
 
     const clearError = useCallback(() => setState(s => ({ ...s, error: null })), []);
     const selectAddressSpace = useCallback((candidate: ProbeCandidate) => {

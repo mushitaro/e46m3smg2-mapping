@@ -78,6 +78,7 @@ npm install
 npm run hooks:install      # once: check-public-tree before each commit
 npm run dev                # http://localhost:5047, the screen only
 npm test
+npm run e2e                # connect to save, pressed through the screen, on a simulated car
 npm run typecheck          # the app and functions/
 npm run gate:verify        # the gate is the canonical one
 npm run check:public-tree  # nothing that must stay out is tracked
