@@ -4,7 +4,7 @@
  * READ ONLY, and enforced at load time. See `layout.ts` -> ALLOWED_CONTROLS and
  * `link.ts` -> assertReadOnly for why the write path is absent rather than disabled.
  *
- * Everything ECU-specific lives here so that @tsunagi/ds2-core stays a protocol and
+ * Everything ECU-specific lives here so that @tsunagi/mate stays a link and
  * @tsunagi/xdf-engine stays a definition reader.
  */
 
@@ -31,7 +31,6 @@ export {
     Smg2ReadLink,
     type ReadProgress,
     type ReadResult,
-    type Smg2Identity,
     type Smg2LinkOptions,
 } from './link';
 
@@ -61,3 +60,13 @@ export {
     type ProbeReport,
     type ProbeSample,
 } from './probe';
+
+export {
+    STATUS,
+    SimulatedSmg2,
+    accepted,
+    memoryRequest,
+    type Scripted,
+} from './simulator';
+
+export { ds2Framing } from './protocol';

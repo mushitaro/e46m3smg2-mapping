@@ -92,10 +92,17 @@ answers to.
 
 ## 3. What this project wrote
 
-Everything else: the DS2 link and transports, the XDF engine, the C16x decoder, the checksum
+Everything else, the ported folder named below aside: the DS2 link and transports, the XDF engine, the C16x decoder, the checksum
 identification, the write-telegram builder (which the app does not send — `canWriteToEcu` is
 false), the app, and the analysis documents in `docs/`. MIT.
 
-`packages/ds2-core` is a vendored copy of the same package in
-[E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring) (MIT, the same author);
-`scripts/verify-ds2-core-sync.mjs` keeps the two identical.
+`packages/ds2-smg2/src/ported/ds2-tool` is ported from **karter16**'s
+[MSS54 DS2 Tool](https://github.com/karter16/MSS54-DS2-Tool-Public): the DS2 frame and its checksum, the
+control and status bytes, and the payload of a memory read. That folder is not covered by the MIT licence
+of this repository. The tool's own terms are in
+[its repository](https://github.com/karter16/MSS54-DS2-Tool-Public/blob/main/License.md); to use these
+files in a project of your own, ask karter16. `npm run verify:ported` keeps them in their folder.
+
+`packages/mate` is a copy of the `mate-tsunagi` repository (MIT, the same author). Its `PROVENANCE.md`
+says where each file and each number comes from, and `scripts/vendor.mjs` keeps the copy identical to the
+commit in `packages/VENDOR.json`.

@@ -16,7 +16,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p functions",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify:ds2-core-sync": "node scripts/verify-ds2-core-sync.mjs",
+    "e2e": "node --no-warnings --experimental-strip-types --experimental-transform-types --import ./tools/register-ts.mjs tools/e2e/run.mjs",
+    "verify:vendor": "node scripts/vendor.mjs",
+    "verify:ported": "node scripts/verify-ported.mjs",
     "preview": "wrangler pages dev out --port 5048",
     "deploy": "node scripts/deploy.mjs",
     "pull": "node scripts/pull-extractions.mjs",
@@ -26,9 +28,9 @@
     "gate:verify": "node scripts/gate-verify.mjs --functions functions --client src/lib/owner-sync.ts"
   },
   "dependencies": {
-    "@tsunagi/ds2-core": "0.1.0",
     "@tsunagi/ds2-smg2": "0.1.0",
     "@tsunagi/ds2-transport": "0.1.0",
+    "@tsunagi/mate": "0.9.3",
     "@tsunagi/xdf-engine": "0.1.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.562.0",

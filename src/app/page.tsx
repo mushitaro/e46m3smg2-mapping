@@ -126,7 +126,6 @@ import { useBuildLabel, usePreviewBuild } from '@/lib/variant';
 import { useCloud } from '@/hooks/useCloud';
 import {
     DefinitionNeedsSignIn,
-    describeUnknownLength,
     loadDefinition,
     variantForLength,
     type LoadedDefinition,
@@ -360,7 +359,8 @@ export default function Home() {
             bytes,
         ).then(() => listSessions().then(setSessions));
         setSelectedItem(null);
-        setNotice(variant ? null : describeUnknownLength(bytes.length));
+        // What a short or odd image is stands beside it, under IMAGE.
+        setNotice(null);
         // A read that produced something is a genuine phase change, so move to it — but only to a
         // pane that has something in it.
         setTab(variant ? 'calibration' : 'startup');
@@ -369,7 +369,6 @@ export default function Home() {
     const onRead = useCallback(async () => {
         const result = await link.read(scope, verify);
         if (!result) return;
-        if (result.partial) setNotice(t.partialKept(result.bytes.length.toLocaleString()));
         await adoptImage(
             result.bytes,
             link.practice
@@ -1658,6 +1657,8 @@ function hubConfig(
     /** SYNC exists only on the preview; production goes from READ straight to EXPORT and RE-READ. */
     canSync: boolean,
 ): HubConfig {
+    /** What went wrong with the car or the cable, on whichever face the hub shows next. */
+    const error = link.error && link.trouble ? t.linkTrouble[link.trouble] : link.error;
     if (link.phase === 'connecting') {
         return { label: C.hubLinking, Icon: Loader2, tone: 'connecting', disabled: true, spin: true };
     }
@@ -1680,10 +1681,10 @@ function hubConfig(
             Icon: Plug,
             tone: 'ready',
             onClick: () => void link.connect('auto'),
-            notice: link.error ?? `${routeSentence(link.transports, t)} ${t.ignitionOn}`,
+            notice: error ?? `${routeSentence(link.transports, t)} ${t.ignitionOn}`,
             /* The route sentence is true on every visit; what earns this line is a route that
                cannot work at all. */
-            noticeKind: link.error ? 'error' : link.transports.kind === 'none' ? 'caution' : 'info',
+            noticeKind: error ? 'error' : link.transports.kind === 'none' ? 'caution' : 'info',
         };
     }
     if (!link.addressSpace) {
@@ -1692,8 +1693,8 @@ function hubConfig(
             Icon: Crosshair,
             tone: 'ready',
             onClick: () => void link.probe(zb || undefined),
-            notice: link.error ?? (link.probeReport ? probeSummary(link.probeReport, t.probe) : t.noticeProbeUnknown),
-            noticeKind: link.error ? 'error' : 'caution',
+            notice: error ?? (link.probeReport ? probeSummary(link.probeReport, t.probe) : t.noticeProbeUnknown),
+            noticeKind: error ? 'error' : 'caution',
         };
     }
     if (!workspace) {
@@ -1702,7 +1703,7 @@ function hubConfig(
             Icon: Download,
             tone: 'ready',
             onClick: onRead,
-            notice: link.error
+            notice: error
                 ?? (link.addressSpaceConfidence === 'unconfirmed'
                     ? t.noticeUnconfirmed
                     : scope === 'full'
@@ -1710,13 +1711,13 @@ function hubConfig(
                         : t.noticeReadPlan(CALIBRATION_WINDOW.length.toLocaleString())),
             /* Eighteen minutes with the ignition on is a decision, not a detail — and it changes
                with the scope beside it, so it is not a line that is true every time. */
-            noticeKind: link.error ? 'error' : 'caution',
+            noticeKind: error ? 'error' : 'caution',
         };
     }
     if (!canSync) {
         return {
             label: C.hubReread, Icon: RefreshCw, tone: 'idle', onClick: onRead,
-            notice: t.noticeExport, noticeKind: 'info',
+            notice: error ?? t.noticeExport, noticeKind: error ? 'error' : 'info',
         };
     }
     /** SYNC is a hub face, not a side button: if a step belongs to the main sequence it belongs
@@ -1731,9 +1732,9 @@ function hubConfig(
             Icon: UploadCloud,
             tone: 'ready',
             onClick: share.onShare,
-            notice: share.error ?? (link.verifiedByReread === true ? `${t.noticeVerified} ${t.noticeShare}` : t.noticeShare),
+            notice: share.error ?? error ?? (link.verifiedByReread === true ? `${t.noticeVerified} ${t.noticeShare}` : t.noticeShare),
             /* True after every successful read, so it carries no information here. */
-            noticeKind: share.error ? 'error' : 'info',
+            noticeKind: share.error || error ? 'error' : 'info',
         };
     }
     return {
@@ -1741,8 +1742,8 @@ function hubConfig(
         Icon: RefreshCw,
         tone: 'idle',
         onClick: onRead,
-        notice: share.error ?? t.noticeShared((share.uploadedBytes / 1024).toFixed(1)),
-        noticeKind: share.error ? 'error' : 'info',
+        notice: share.error ?? error ?? t.noticeShared((share.uploadedBytes / 1024).toFixed(1)),
+        noticeKind: share.error || error ? 'error' : 'info',
     };
 }
 
@@ -1966,8 +1967,10 @@ function StartupPane({
                         </p>
                     </Well>
                 )}
-                {workspace && !checksum && (
-                    <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{t.noChecksumNote}</p>
+                {workspace && !workspace.variant && (
+                    <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
+                        {t.rawNote(workspace.original.length.toLocaleString())}
+                    </p>
                 )}
             </Section>
 

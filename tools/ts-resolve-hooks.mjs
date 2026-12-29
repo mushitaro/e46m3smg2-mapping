@@ -17,10 +17,10 @@ import { dirname, resolve as resolvePath } from 'node:path';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ALIASES = [
     ['@tsunagi/c166', 'packages/c166/src/index.ts'],
-    ['@tsunagi/ds2-core', 'packages/ds2-core/src/index.ts'],
     ['@tsunagi/ds2-smg2', 'packages/ds2-smg2/src/index.ts'],
     ['@tsunagi/ds2-smg2-write', 'packages/ds2-smg2-write/src/index.ts'],
     ['@tsunagi/ds2-transport', 'packages/ds2-transport/src/index.ts'],
+    ['@tsunagi/mate', 'packages/mate/src/index.ts'],
     ['@tsunagi/xdf-engine', 'packages/xdf-engine/src/index.ts'],
 ];
 

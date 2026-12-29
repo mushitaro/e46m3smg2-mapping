@@ -15,8 +15,8 @@
 ```
 
 デスクトップは Web Serial、Android は WebUSB。**上位のコードは分岐しません** —
-`@tsunagi/ds2-transport` が Tuner と同じ形（1つの `Ds2ByteTransport` 契約・2バックエンド・
-共通部分は `BufferedByteTransport`）を取るので、`Ds2Link` / `Smg2ReadLink` はどちらでも同一です。
+ケーブルは `@tsunagi/mate` の二つで、どちらも同じ `CablePort` なので、その上の `Link` / `Smg2ReadLink` は
+どちらでも同一です。
 
 > **経路判定の落とし穴（実際に踏んだ）**: Chrome for Android 138+ は `navigator.serial` を
 > 露出しますが、**Bluetooth RFCOMM しか列挙しません**。USB の K+DCAN はそのピッカーに絶対に
