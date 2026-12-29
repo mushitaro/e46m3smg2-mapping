@@ -5,10 +5,22 @@
  * things are stand-ins, and the tests say nothing about them: the owner gate (here `signedIn` decides
  * who is asking; functions/_middleware.ts is not run) and D1 (node:sqlite in its shape).
  */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Where the operator's machine has filled in which definition files the app accepts, the made-up ones
+ * stand in for them in what is served. Everywhere else the list is empty and nothing is replaced.
+ */
+function withMadeUpEditions(root, script, xdf) {
+    const list = join(root, 'src/lib/material/editions.json');
+    if (!existsSync(list)) return script;
+    const made = ['partial-24k', 'full-512k'].map((v) => createHash('sha256').update(xdf(v)).digest('hex'));
+    return JSON.parse(readFileSync(list, 'utf8')).reduce((text, hash, i) => text.replaceAll(hash, made[i % 2]), script);
+}
 
 const TYPES = {
     '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -90,7 +102,7 @@ export async function serve({ root, site, xdf, port }) {
             if (file && !existsSync(file) && existsSync(`${file}.html`)) file += '.html';
             if (!file || !existsSync(file)) { res.writeHead(404); res.end(); return; }
             res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
-            res.end(readFileSync(file));
+            res.end(file.endsWith('.js') ? withMadeUpEditions(root, readFileSync(file, 'utf8'), xdf) : readFileSync(file));
         } catch (error) {
             console.error(error);
             res.writeHead(500);

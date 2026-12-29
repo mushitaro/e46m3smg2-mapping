@@ -11,7 +11,7 @@
  * pass says that the app is whole, not that a vehicle answers. Screenshots and result.json: e2e-report/.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +20,6 @@ import { correctChecksum, verifyChecksum } from '@tsunagi/ds2-smg2';
 import { parseXdf } from '@tsunagi/xdf-engine';
 import { buildPracticeImage } from '@/lib/practiceEcu.ts';
 import { madeUpXdf } from './madeUpXdf.ts';
-import { scenarios } from './scenarios.mjs';
 import { serve } from './server.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -47,6 +46,10 @@ function makeImage() {
     return correctChecksum(image, 'calibration').bytes;
 }
 
+const scenarios = [];
+for (const file of readdirSync(new URL('./scenarios', import.meta.url)).sort()) {
+    scenarios.push(...(await import(`./scenarios/${file}`)).scenarios);
+}
 const words = process.argv.slice(2).map((w) => w.toLowerCase());
 const wanted = scenarios.filter((s) => !words.length || words.some((w) => s.name.toLowerCase().includes(w)));
 const image = makeImage();
@@ -94,7 +97,7 @@ for (const variant of ['production', 'preview']) {
             page.on('pageerror', (e) => problems.push(e.message));
             await page.goto(`http://localhost:${port}/`);
             return {
-                page, image, table, phone: scenario.phone === true, server: server.state, anotherDevice: device,
+                page, image, table, xdf: madeUpXdf, phone: scenario.phone === true, server: server.state, anotherDevice: device,
                 checksumOk: (bytes) => verifyChecksum(new Uint8Array(bytes), 'calibration', 0x32000)?.ok === true,
                 say: (line) => notes.push(line),
                 shot: (name) => page.screenshot({ path: join(REPORT, `${id}-${name}.png`) }),

@@ -43,7 +43,7 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
 - 待ち時間と聞き直しの数は `packages/ds2-smg2/src/link.ts` の `TIMING` と `STEPS` 一か所。SMG II に送ってよい命令も同じファイルの
   `readOnly` が決め、リンクは送るたびに（聞き直し・目印・生存確認も）そこを通る。答えの見分けと目印は `protocol.ts`。
 - 普段の電文と時間は、載せ替える前と同じに保つ（`docs/link.md`）。
-- 画面か通信を変えたら `npm run e2e`（画面のボタンで接続から保存まで通す。`docs/development.md`）。流れを足したら `tools/e2e/scenarios.mjs` に足す。
+- 画面か通信を変えたら `npm run e2e`（画面のボタンで接続から保存まで通す。`docs/development.md`）。流れを足したら `tools/e2e/scenarios/` に足す。
 - `scripts/deploy.mjs` は `out/sw.js` の `SOURCE_ID` が現在のソースと一致しなければ拒む。
   この砦を迂回しない。
 - `src/components/ui.tsx` がこの系で最も揃ったプリミティブ集。新しい部品はここに足す。

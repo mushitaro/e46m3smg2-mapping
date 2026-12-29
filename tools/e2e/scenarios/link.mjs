@@ -1,75 +1,8 @@
-/** What a person does, in the order they do it, and what has to have happened to the data by then. */
+/** From CONNECT to the saved file and the owner's cloud, and everything that can happen to the line. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-
-/** The made-up table that shows 5,357 bytes of the window one by one: a wrong block cannot hide in it. */
-const TABLE = 'Made up 0xD003';
-const WINDOW = 0x32000;
-
-const press = (t, name) => t.page.getByRole('button', { name, exact: true }).locator('visible=true').first().click({ timeout: 15_000 });
-const sees = (t, text, ms = 30_000) => t.page.getByText(text).locator('visible=true').first().waitFor({ timeout: ms });
-const car = (t, set) => t.page.evaluate((s) => Object.assign(window.__car, s), set);
-const carSays = (t) => t.page.evaluate(() => ({ telegrams: window.__car.telegrams, reads: window.__car.reads, cable: window.__car.cable, opened: window.__car.opened }));
-
-async function connectAndProbe(t) {
-    await press(t, 'CONNECT');
-    await press(t, 'PROBE');
-    await t.page.getByRole('button', { name: 'READ', exact: true }).locator('visible=true').first().waitFor({ timeout: 15_000 });
-}
-const readDone = (t, face = 'RE-READ') => t.page.getByRole('button', { name: face, exact: true }).locator('visible=true').first().waitFor({ timeout: 60_000 });
-
-/** RE-READ, and wait for the new image: until then the old one is still on the screen. */
-async function reRead(t) {
-    const before = (await carSays(t)).reads;
-    await press(t, 'RE-READ');
-    await t.page.waitForFunction((n) => window.__car.reads >= n + 410, before, { timeout: 60_000 });
-    await readDone(t);
-}
-
-async function openTable(t) {
-    // A phone shows one pane at a time: the list of items is behind MAP, the values in front of it.
-    // MAP is also the name of a view of the values, above; the pane switch is the last on the page.
-    if (t.phone) await t.page.getByRole('button', { name: 'MAP', exact: true }).locator('visible=true').last().click();
-    // Picking an item folds the list there; this is the strip that brings it back.
-    const folded = t.page.locator('button[title=TREE]:visible').first();
-    if (t.phone && !(await t.page.getByPlaceholder(/search/i).first().isVisible())) await folded.click({ timeout: 5000 });
-    const search = t.page.getByPlaceholder(/search/i).locator('visible=true').first();
-    if (!(await search.isVisible().catch(() => false))) await press(t, 'CALIBRATION');
-    await search.fill(TABLE);
-    await t.page.getByRole('button', { name: new RegExp(TABLE) }).locator('visible=true').first().click();
-    if (t.phone) await press(t, 'HUB');
-}
-/** The table's numbers as the screen has them. */
-async function shown(t) {
-    await t.page.locator('td.cursor-cell').first().waitFor({ timeout: 15_000 });
-    return t.page.locator('td.cursor-cell').allInnerTexts().then((all) => all.map(Number));
-}
-const expected = (t) => [...t.image.subarray(t.table.address, t.table.address + t.table.count)];
-
-/** Presses EXPORT and gives back the files the browser saved. */
-async function exportFiles(t, count) {
-    const files = [];
-    const got = new Promise((done) => {
-        t.page.on('download', async (d) => {
-            files.push({ name: d.suggestedFilename(), bytes: readFileSync(await d.path()) });
-            if (files.length === count) done();
-        });
-    });
-    await press(t, 'EXPORT');
-    await Promise.race([got, new Promise((_, no) => { setTimeout(() => no(new Error(`EXPORT saved ${files.length} of ${count} files`)), 15_000); })]);
-    t.page.removeAllListeners('download');
-    return { bin: files.find((f) => f.name.endsWith('.bin')), txt: files.find((f) => f.name.endsWith('.txt')) };
-}
-async function editFirstCell(t, value) {
-    const cell = t.page.locator('td.cursor-cell').first();
-    await cell.click();
-    await cell.click();
-    await t.page.keyboard.press('ControlOrMeta+a');
-    await t.page.keyboard.type(String(value));
-    await t.page.keyboard.press('Enter');
-    await t.page.waitForTimeout(900); // the edit store writes a moment after the last edit
-}
-const windowOf = (t) => Buffer.from(t.image.subarray(WINDOW, WINDOW + 0x6000));
+import {
+    TABLE, WINDOW, press, sees, car, carSays, connectAndProbe, readDone, reRead, openTable, shown, expected, exportFiles, editFirstCell, windowOf,
+} from '../steps.mjs';
 
 export const scenarios = [
     {
@@ -144,7 +77,9 @@ export const scenarios = [
             await t.page.waitForTimeout(1500);
             await press(t, 'STOP');
             await readDone(t);
-            await sees(t, /Stopped\. [\d,]+ bytes arrived and were kept/);
+            // A decision, not a fault: what was kept is on the screen, and nothing is red.
+            await sees(t, /[\d,]+ bytes\. Neither MS4X definition/);
+            assert.equal(await t.page.locator('.text-red-400:visible', { hasText: /\w{3,} \w+ \w+/ }).count(), 0);
             await t.shot('stopped');
             const { bin } = await exportFiles(t, 1);
             t.say(`${bin.bytes.length} bytes kept`);
@@ -163,12 +98,12 @@ export const scenarios = [
             await connectAndProbe(t);
             await car(t, { silentFrom: (await carSays(t)).reads + 50 });
             await press(t, 'READ');
-            await sees(t, /The SMG II did not answer.*bytes arrived and were kept/, 40_000);
+            await sees(t, /No answer from the SMG II/, 40_000);
             await t.shot('silent');
             // Still off: not one byte comes, and that has to be said too.
-            await t.page.getByRole('button', { name: 'DISMISS' }).click();
             await press(t, 'RE-READ');
-            await sees(t, /The SMG II did not answer/, 40_000);
+            await sees(t, 'READING');
+            await sees(t, /No answer from the SMG II/, 40_000);
             await t.shot('still-silent');
             await car(t, { silentFrom: Infinity });
             await reRead(t);
@@ -182,18 +117,18 @@ export const scenarios = [
             await connectAndProbe(t);
             await car(t, { unplugAt: (await carSays(t)).reads + 50 });
             await press(t, 'READ');
-            await sees(t, /The cable was unplugged.*bytes arrived and were kept/);
+            await sees(t, /The cable came loose/);
             await t.shot('unplugged');
             await t.page.evaluate(() => window.__car.replug());
+            // Two presses: the car has not changed, so it is not probed again.
             await press(t, 'CONNECT');
-            await press(t, 'PROBE');
             await reRead(t);
             await openTable(t);
             assert.deepEqual(await shown(t), expected(t));
 
             // And with nothing being read: the keep-alive finds out, and the image stays on the screen.
             await t.page.evaluate(() => window.__car.unplug());
-            await sees(t, /The cable was unplugged/);
+            await sees(t, /The cable came loose/);
             await t.page.getByRole('button', { name: 'CONNECT', exact: true }).locator('visible=true').first().waitFor();
             assert.deepEqual(await shown(t), expected(t));
         },
@@ -215,12 +150,12 @@ export const scenarios = [
 
             await car(t, { unplugAt: (await carSays(t)).reads + 50 });
             await press(t, 'RE-READ');
-            await sees(t, /The cable was unplugged.*bytes arrived and were kept/);
+            await sees(t, /The cable came loose/);
             await t.shot('unplugged');
             await t.page.evaluate(() => window.__car.replug());
             await press(t, 'HUB');
+            // Two presses: the car has not changed, so it is not probed again.
             await press(t, 'CONNECT');
-            await press(t, 'PROBE');
             await reRead(t);
             await openTable(t);
             assert.deepEqual(await shown(t), expected(t));

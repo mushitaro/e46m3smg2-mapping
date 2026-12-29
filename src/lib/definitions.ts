@@ -55,13 +55,6 @@ export function variantForLength(byteLength: number): DefinitionVariant | null {
     return null;
 }
 
-export function describeUnknownLength(byteLength: number): string {
-    return `This image is ${byteLength.toLocaleString()} bytes. The MS4X definition is written for ` +
-        `${CALIBRATION_WINDOW.length.toLocaleString()} (the 0x32000 calibration window) or ` +
-        `${FULL_IMAGE_LENGTH.toLocaleString()} (the full flash). Loading it against either would ` +
-        `put every address somewhere it was not meant to point.`;
-}
-
 /** The XDFs are served to signed-in owners only (functions/_middleware.ts): 401 is "sign in", not a fault. */
 export class DefinitionNeedsSignIn extends Error {}
 

@@ -76,7 +76,6 @@ export interface Catalog {
     probe: ProbeWords;
     openImageNote: (bytes: string) => string;
     practiceNote: string;
-    noChecksumNote: string;
     logNote: string;
     /** The same, not signed in: COPY only. */
     logNoteSignedOut: string;
@@ -138,9 +137,6 @@ export interface Catalog {
     verify: string;
     noticeReadFull: (min: string) => string;
     noticeReadFullVerify: (min: string) => string;
-    /** `why` is a sentence, or null when the operator pressed STOP: a decision, not a fault. */
-    partialKept: (bytes: string, why: string | null) => string;
-    readFailed: (reason: string) => string;
     linkTrouble: Record<'lost' | 'silent', string>;
     shareBusy: string;
     shareDone: (kib: string) => string;
@@ -194,7 +190,6 @@ export interface Catalog {
     installUnavailableHint: string;
     reloadBusy: string;
     rawNote: (bytes: string) => string;
-    rawBody: string;
 
     // SYNC and CLOUD — the preview build only
     /** Hub notice after a read, on a build with no SYNC: what the next act is. */
@@ -297,10 +292,6 @@ const EN: Catalog = {
     practiceNote:
         'Practice: a simulated SMG II answering the real link. Everything it returns is invented ' +
         'and every artifact is labelled PRACTICE.',
-    noChecksumNote:
-        'The SMG2 stores a 16-bit checksum at 0x32080 and the algorithm behind it has not been ' +
-        'identified yet. An export from this build is a readable, editable calibration — not a ' +
-        'file that can be flashed. The filename says so.',
     logNote:
         'Sends the session log and the telegram trace. Works with no image loaded — a read that ' +
         'failed is exactly what this is for.',
@@ -351,11 +342,9 @@ const EN: Catalog = {
     verify: 'Verify (2 passes)',
     noticeReadFull: m => `524,288 bytes, single pass, NOT verified. About ${m} minutes at 9600.`,
     noticeReadFullVerify: m => `524,288 bytes, read twice and compared. About ${m} minutes at 9600.`,
-    partialKept: (b, why) => `${why ?? 'Stopped.'} ${b} bytes arrived and were kept. Marked PARTIAL.`,
-    readFailed: reason => `The read failed (${reason}).`,
     linkTrouble: {
-        lost: 'The cable was unplugged or stopped responding. Plug it in again, then CONNECT.',
-        silent: 'The SMG II did not answer. Check the ignition and the plug at the car.',
+        lost: 'The cable came loose. Plug it in again.',
+        silent: 'No answer from the SMG II. Check the ignition.',
     },
     shareBusy: 'Compressing and uploading…',
     shareDone: k => `Uploaded ${k} KiB. Pull it with \`npm run pull\`.`,
@@ -425,10 +414,6 @@ const EN: Catalog = {
     installUnavailableHint: 'Install — not offered by this browser.',
     reloadBusy: 'The link is up or there are unsaved edits. Reload anyway?',
     rawNote: b => `${b} bytes. Neither MS4X definition is written for this length.`,
-    rawBody: 'These bytes came off the ECU, but no definition describes an image of this length, '
-        + 'so nothing here can be decoded — applying one anyway would put every address somewhere '
-        + 'it was not meant to point, and the numbers would look plausible. Export it: a truncated '
-        + 'dump is still the program area, which is what the disassembly needs.',
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
     definitionSignIn:
@@ -539,10 +524,6 @@ const JA: Catalog = {
     practiceNote:
         '練習モード: シミュレートされた SMG II が実際のリンクに応答します。' +
         '返ってくる値はすべて架空で、生成物には PRACTICE が付きます。',
-    noChecksumNote:
-        'SMG2 は 0x32080 に 16bit のチェックサムを持ちますが、その算法はまだ同定できていません。' +
-        'このビルドの書き出しは「読めて編集できる較正データ」であって、' +
-        '書き込めるファイルではありません。ファイル名にもそう入ります。',
     logNote:
         'セッションログとテレグラムトレースを送ります。イメージが無くても送れます — ' +
         '失敗した読み取りこそ、この機能の目的です。',
@@ -593,11 +574,9 @@ const JA: Catalog = {
     verify: '検証（2 パス）',
     noticeReadFull: m => `524,288 バイトを 1 パスで読みます（未検証）。9600 で約 ${m} 分。`,
     noticeReadFullVerify: m => `524,288 バイトを 2 回読んで照合します。9600 で約 ${m} 分。`,
-    partialKept: (b, why) => `${why ?? '読み取りを止めました。'}届いた ${b} バイトを保持しました（PARTIAL）。`,
-    readFailed: reason => `読み取りに失敗しました（${reason}）。`,
     linkTrouble: {
-        lost: 'ケーブルが抜けたか、応答しなくなりました。差し直して CONNECT を押してください。',
-        silent: 'SMG II が答えません。イグニッションと、車側の差し込みを確かめてください。',
+        lost: 'ケーブルの接続が切れました。差し直してください。',
+        silent: 'SMG II が答えません。イグニッションを確かめてください。',
     },
     shareBusy: '圧縮してアップロード中…',
     shareDone: k => `${k} KiB を送信しました。\`npm run pull\` で取り出せます。`,
@@ -665,10 +644,6 @@ const JA: Catalog = {
     installUnavailableHint: 'インストール — このブラウザでは提供されていません。',
     reloadBusy: 'リンクが接続中か、未保存の編集があります。それでも再読み込みしますか？',
     rawNote: b => `${b} バイト。この長さに対応する MS4X 定義はありません。`,
-    rawBody: 'ECU から読み出したバイトですが、この長さのイメージを記述する定義が無いため、ここでは何も'
-        + 'デコードできません。無理に当てれば全アドレスが本来と違う位置を指し、しかも値は'
-        + 'それらしく見えてしまいます。EXPORT で保存してください。'
-        + '途中で切れたダンプでもプログラム領域は入っており、逆アセンブルに必要なのはそこです。',
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
     definitionSignIn:

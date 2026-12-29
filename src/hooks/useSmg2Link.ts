@@ -132,9 +132,6 @@ export interface Smg2LinkApi extends Smg2LinkState {
         read: ReadResult;
         verified: boolean;
         partial: boolean;
-        trouble: LinkTrouble | null;
-        /** Why a partial read ended. Null when it is whole, or when the operator stopped it. */
-        reason: string | null;
     } | null>;
     clearError(): void;
     /** Adopt a candidate by hand, from the probe list. Marks the address space unconfirmed. */
@@ -209,7 +206,8 @@ export function useSmg2Link(): Smg2LinkApi {
      * If the cable is gone, say so and let go of it.
      *
      * Staying `connected` offered RE-READ, which could not work until the person thought of pressing
-     * DISCONNECT first.
+     * DISCONNECT first. Where the calibration sits is kept: it is the same car, so CONNECT leads
+     * straight back to reading. DISCONNECT, which the person presses, forgets it.
      */
     const dropIfLost = useCallback((message: string): boolean => {
         const smg2 = smg2Ref.current;
@@ -217,8 +215,7 @@ export function useSmg2Link(): Smg2LinkApi {
         smg2Ref.current = null;
         setPhase('disconnected');
         setState(s => ({
-            ...s, trouble: 'lost', error: message, addressSpace: null, addressSpaceConfidence: 'none',
-            probeReport: null, progress: null, manufacturerData: null, transport: null,
+            ...s, trouble: 'lost', error: message, progress: null, transport: null,
         }));
         append(`the cable is gone: ${message}`);
         smg2.disconnect().catch(() => { /* it is gone; there is nothing left to close */ });
@@ -395,7 +392,7 @@ export function useSmg2Link(): Smg2LinkApi {
             if (!verify) {
                 setPhase('connected');
                 setState(s => ({ ...s, lastRead: first, verifiedByReread: null }));
-                return { bytes: first.bytes, read: first, verified: false, partial: false, trouble: null, reason: null };
+                return { bytes: first.bytes, read: first, verified: false, partial: false };
             }
 
             // One read cannot establish that a read is correct. A second pass cannot prove it
@@ -425,7 +422,7 @@ export function useSmg2Link(): Smg2LinkApi {
 
             append('both passes are byte-identical');
             setState(s => ({ ...s, lastRead: first, verifiedByReread: true }));
-            return { bytes: first.bytes, read: first, verified: true, partial: false, trouble: null, reason: null };
+            return { bytes: first.bytes, read: first, verified: true, partial: false };
         } catch (error) {
             setPhase('connected');
             const message = (error as Error).message;
@@ -464,8 +461,6 @@ export function useSmg2Link(): Smg2LinkApi {
                     },
                     verified: false,
                     partial: true,
-                    trouble: troubleRef.current,
-                    reason: cancelled ? null : message,
                 };
             }
             return null;

@@ -126,7 +126,6 @@ import { useBuildLabel, usePreviewBuild } from '@/lib/variant';
 import { useCloud } from '@/hooks/useCloud';
 import {
     DefinitionNeedsSignIn,
-    describeUnknownLength,
     loadDefinition,
     variantForLength,
     type LoadedDefinition,
@@ -360,7 +359,8 @@ export default function Home() {
             bytes,
         ).then(() => listSessions().then(setSessions));
         setSelectedItem(null);
-        setNotice(variant ? null : describeUnknownLength(bytes.length));
+        // What a short or odd image is stands beside it, under IMAGE.
+        setNotice(null);
         // A read that produced something is a genuine phase change, so move to it — but only to a
         // pane that has something in it.
         setTab(variant ? 'calibration' : 'startup');
@@ -375,13 +375,6 @@ export default function Home() {
                 ? { kind: 'practice', read: result.read }
                 : { kind: 'vehicle', addressSpace: link.addressSpace!, read: result.read, identity: null },
         );
-        // After the image is adopted, which says only that no definition fits this length. Why the read
-        // ended is what the person at the car needs, and the hub's own line is already on the next step.
-        if (result.partial) {
-            setNotice(t.partialKept(result.bytes.length.toLocaleString(),
-                result.reason && (result.trouble ? t.linkTrouble[result.trouble] : t.readFailed(result.reason))));
-            link.clearError();
-        }
     }, [adoptImage, link, scope, verify, t]);
 
     const onOpenFile = useCallback(async (file: File) => {
@@ -1974,8 +1967,10 @@ function StartupPane({
                         </p>
                     </Well>
                 )}
-                {workspace && !checksum && (
-                    <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{t.noChecksumNote}</p>
+                {workspace && !workspace.variant && (
+                    <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
+                        {t.rawNote(workspace.original.length.toLocaleString())}
+                    </p>
                 )}
             </Section>
 
