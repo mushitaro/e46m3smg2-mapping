@@ -108,5 +108,5 @@ src/
   lib/                定義の選択・ワークスペース・PRACTICE デバイス・SYNC（owner-sync.ts は正本の複製）
 ```
 
-`mate` は**編集しないこと**。元のリポジトリを直して `node scripts/vendor.mjs --update mate <clone>` で写し直します。
+`mate` は**編集しないこと**。元のリポジトリを直して `node scripts/vendor.mjs --update mate <clone>` で写し直し、検査が言う所の版をそろえて `npm install` をします。
 通信の作りと、載せ替えたときの新旧の比較は [link.md](link.md)。
