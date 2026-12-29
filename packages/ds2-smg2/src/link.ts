@@ -7,14 +7,16 @@
  * constant that is only checked when it is used gets checked after the erase.
  *
  * Retry policy follows the rule the reference stack learned the hard way: **retry the transport
- * failure, never the semantic one.** Concretely, `exchangeWithRetry` handles timeouts and echo
+ * failure, never the semantic one.** Concretely, `send` asks again after timeouts and echo
  * faults, and every check on what came back happens OUTSIDE that call. A read is idempotent so
- * re-sending it is correct; nothing here is not.
+ * re-sending it is correct; nothing here is not. Before asking again it makes sure that no answer
+ * to an earlier request is still on its way (`settle`).
  */
 
 import {
     buildReadMemoryPayload,
     Ds2Control,
+    Ds2Error,
     Ds2Link,
     isPositiveResponse,
     type Ds2Frame,
@@ -118,6 +120,17 @@ export interface Smg2LinkOptions {
     readonly onExchange?: (control: number, payloadLength: number) => void;
 }
 
+/** Pause before asking again, times the attempt number. The same as `Ds2Timings.retryDelayMs`. */
+const RESEND_PAUSE_MS = 300;
+/** How many short reads `settle` tries. Each one that meets a late answer uses up a round. */
+const SETTLE_ROUNDS = 6;
+/** Rest between the short read and the request, in case the ECU is not listening straight away. */
+const AFTER_SETTLE_MS = 60;
+/** What a late answer looks like when it lands where an echo or another answer belongs. */
+const LATE_ANSWER_CODES: ReadonlySet<string> = new Set([
+    'ECHO_MISMATCH', 'ADDRESS_MISMATCH', 'FRAME_LENGTH_INVALID', 'CHECKSUM_MISMATCH',
+]);
+
 export class Smg2ReadLink {
     private readonly link: Ds2Link;
     private readonly options: Smg2LinkOptions;
@@ -132,6 +145,11 @@ export class Smg2ReadLink {
      * ever set is a trap for the operation after the one it was meant for.
      */
     private aborted = false;
+    /** Requests sent again since this link was made. */
+    private resent = 0;
+    /** An answer to an earlier request may still be on its way. */
+    private answerOwed = false;
+    private settleCount = 0;
 
     constructor(link: Ds2Link, options: Smg2LinkOptions = {}) {
         if (link.address !== SMG2_ADDRESS) {
@@ -172,7 +190,53 @@ export class Smg2ReadLink {
             throw new Error(`control 0x${control.toString(16)} is not on the SMG II read-only allow list`);
         }
         this.options.onExchange?.(control, payload.length);
-        return this.link.exchangeWithRetry(control, payload, { attempts, tolerateBusy: true });
+        let lastError: unknown;
+        for (let attempt = 1; attempt <= attempts; attempt++) {
+            if (attempt > 1) this.resent++;
+            try {
+                if (this.answerOwed && control === Ds2Control.READ_MEMORY) {
+                    await this.settle(payload);
+                    await new Promise(done => setTimeout(done, AFTER_SETTLE_MS));
+                }
+                return await this.link.exchangeWithRetry(control, payload, { attempts: 1, tolerateBusy: true });
+            } catch (error) {
+                lastError = error;
+                this.answerOwed = true;
+                if (attempt < attempts) await new Promise(done => setTimeout(done, RESEND_PAUSE_MS * attempt));
+            }
+        }
+        throw lastError;
+    }
+
+    /**
+     * Make sure no answer to an earlier request is still coming.
+     *
+     * A memory answer does not say which address it is for. So a request that was given up on, and
+     * answered late, would hand its bytes to the next request of the same length. A few bytes are
+     * read at the same address, with another length each time: once an answer of that length
+     * comes, everything asked before it has been answered. Nothing is sent unless a request failed.
+     */
+    private async settle(request: Uint8Array): Promise<void> {
+        for (let round = 0; round < SETTLE_ROUNDS; round++) {
+            const probe = request.slice();
+            const asked = probe[probe.length - 1];
+            let count = 3 + (this.settleCount++ % 8);
+            if (count === asked) count = 3 + (this.settleCount++ % 8);
+            probe[probe.length - 1] = count;
+            try {
+                const frame = await this.link.exchangeWithRetry(
+                    Ds2Control.READ_MEMORY, probe, { attempts: 1, tolerateBusy: true });
+                if (!isPositiveResponse(frame) || frame.payload.length === count) {
+                    this.answerOwed = false;
+                    return;
+                }
+            } catch (error) {
+                // Bytes that do not fit are the late answer itself. Silence is a failure.
+                if (!(error instanceof Ds2Error) || !LATE_ANSWER_CODES.has(error.code)) throw error;
+            }
+            await new Promise(done => setTimeout(done, RESEND_PAUSE_MS));
+        }
+        throw new Error('the SMG II kept answering earlier requests');
     }
 
     /**
@@ -258,33 +322,32 @@ export class Smg2ReadLink {
 
         let bytesDone = 0;
         let exchanges = 0;
-        let retries = 0;
+        const resentBefore = this.resent;
+        const retriesSoFar = () => this.resent - resentBefore;
 
         while (bytesDone < length) {
             if (this.aborted) {
                 throw new Smg2ReadError('read stopped by the operator', {
-                    bytesDone, exchanges, retries,
+                    bytesDone, exchanges, retries: retriesSoFar(),
                     partial: bytes.slice(0, bytesDone), cancelled: true,
                 });
             }
             const count = Math.min(chunkSize, length - bytesDone);
-            const before = exchanges;
             try {
                 const payload = await this.readBlock(segment, baseAddress + bytesDone, count);
                 bytes.set(payload, bytesDone);
             } catch (error) {
                 throw new Smg2ReadError((error as Error).message, {
-                    bytesDone, exchanges, retries,
+                    bytesDone, exchanges, retries: retriesSoFar(),
                     // Only what actually landed. Handing back the zero-filled tail would be an
                     // image that opens and is silently wrong past the failure point.
                     partial: bytes.slice(0, bytesDone),
                 });
             }
             exchanges++;
-            retries += Math.max(0, exchanges - before - 1);
             bytesDone += count;
             onProgress?.({
-                bytesDone, bytesTotal: length, exchanges, retries,
+                bytesDone, bytesTotal: length, exchanges, retries: retriesSoFar(),
                 elapsedMs: Date.now() - startedAt,
             });
         }
@@ -295,7 +358,7 @@ export class Smg2ReadLink {
             segment,
             chunkSize,
             exchanges,
-            retries,
+            retries: retriesSoFar(),
             elapsedMs: Date.now() - startedAt,
         };
     }

@@ -15,6 +15,7 @@ import {
     Ds2Link,
     Ds2Status,
     WebSerialTransport,
+    buildDs2Frame,
     parseDs2Frame,
     simulatedPort,
     type Ds2Frame,
@@ -92,6 +93,39 @@ async function connect(options: SimulatedEcuOptions) {
     const link = new Ds2Link(transport, { address: Ds2Address.SMG, timings: { responseTimeoutMs: 200 } });
     await link.connect();
     return { port, link };
+}
+
+/**
+ * A gearbox that answers every request in the order it came, and is `lateMs` late once, from
+ * request `at`. Requests that arrive meanwhile wait their turn, so their answers come late too.
+ */
+async function connectInOrder(image: Uint8Array, at: number, lateMs: number) {
+    const respond = ecuOptions(image).respond!;
+    let requests = 0;
+    let turn = Promise.resolve();
+    let out: ReadableStreamDefaultController<Uint8Array>;
+    const port = {
+        readable: new ReadableStream<Uint8Array>({ start: c => { out = c; } }),
+        writable: new WritableStream<Uint8Array>({
+            write: chunk => {
+                const late = requests++ === at ? lateMs : 0;
+                const bytes = Uint8Array.from(chunk);
+                out.enqueue(bytes);
+                turn = turn.then(async () => {
+                    if (late) await new Promise(done => setTimeout(done, late));
+                    out.enqueue(buildDs2Frame(Ds2Address.SMG, Ds2Status.ACKNOWLEDGE,
+                        respond(parseDs2Frame(bytes))?.payload ?? new Uint8Array(0)));
+                });
+            },
+        }),
+        open: async () => {},
+        close: async () => {},
+        setSignals: async () => {},
+    };
+    const transport = new WebSerialTransport({ requestPort: async () => port });
+    const link = new Ds2Link(transport, { address: Ds2Address.SMG, timings: { responseTimeoutMs: 200 } });
+    await link.connect();
+    return link;
 }
 
 describe('read-only guarantee', () => {
@@ -212,6 +246,33 @@ describe('chunked reads', () => {
         const result = await smg2.readRange(TRUE_SEGMENT, 0x32000, 256);
         expect(Array.from(result.bytes)).toEqual(Array.from(image.subarray(0x32000, 0x32000 + 256)));
         expect(result.exchanges).toBe(4);
+        expect(result.retries).toBe(1);
+    });
+
+    it('reports no retries, and sends nothing extra, when every answer comes', async () => {
+        const image = makeEcuImage();
+        const { port, link } = await connect(ecuOptions(image));
+        const result = await new Smg2ReadLink(link, { chunkSize: 64 }).readRange(TRUE_SEGMENT, 0x32000, 256);
+        expect(result.retries).toBe(0);
+        expect(port.trace).toHaveLength(4);
+    });
+
+    // 250 ms: the late answer meets the pause before the second request. 600 ms: it meets the
+    // second request. The answer times out after 200 ms here.
+    it.each([250, 600, 900])('never takes an answer that is %i ms late for the next one', async (lateMs) => {
+        const image = makeEcuImage();
+        const link = await connectInOrder(image, 1, lateMs);
+        const result = await new Smg2ReadLink(link, { chunkSize: 64 }).readRange(TRUE_SEGMENT, 0x32000, 512);
+        expect(Array.from(result.bytes)).toEqual(Array.from(image.subarray(0x32000, 0x32000 + 512)));
+        expect(result.retries).toBeGreaterThan(0);
+    });
+
+    it('does not hand the answers of a failed read to the next read', async () => {
+        const image = makeEcuImage();
+        const smg2 = new Smg2ReadLink(await connectInOrder(image, 1, 1700), { chunkSize: 64 });
+        await expect(smg2.readRange(TRUE_SEGMENT, 0x32000, 512)).rejects.toBeInstanceOf(Smg2ReadError);
+        const next = await smg2.readRange(TRUE_SEGMENT, 0x36000, 512);
+        expect(Array.from(next.bytes)).toEqual(Array.from(image.subarray(0x36000, 0x36000 + 512)));
     });
 
     it('keeps the bytes that did arrive when a long read dies late', async () => {
