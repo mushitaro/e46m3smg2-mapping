@@ -126,12 +126,11 @@ import { useBuildLabel, usePreviewBuild } from '@/lib/variant';
 import { useCloud } from '@/hooks/useCloud';
 import { useOwnXdf } from '@/hooks/useOwnXdf';
 import { XdfSetup } from '@/components/XdfSetup';
-import { VARIANTS, type DefinitionVariant } from '@/lib/material/xdfFile';
+import type { DefinitionVariant } from '@/lib/material/xdfFile';
 import {
     DefinitionMissing,
     describeUnknownLength,
     loadDefinition,
-    missingDefinitions,
     variantForLength,
     type LoadedDefinition,
 } from '@/lib/definitions';
@@ -233,8 +232,8 @@ export default function Home() {
     const [flashOpen, setFlashOpen] = useState(false);
     const [workspace, setWorkspace] = useState<Workspace | null>(null);
     const [definition, setDefinition] = useState<LoadedDefinition | null>(null);
-    /** The definitions this device does not hold, and a count that asks again when that may have changed. */
-    const [missingXdf, setMissingXdf] = useState<readonly DefinitionVariant[]>([]);
+    /** The definition that the image in hand needs and this device does not hold, and a count that asks again. */
+    const [wantedXdf, setWantedXdf] = useState<DefinitionVariant | null>(null);
     const [xdfAsked, setXdfAsked] = useState(0);
     const askXdfAgain = useCallback(() => setXdfAsked(n => n + 1), []);
     const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -322,36 +321,27 @@ export default function Home() {
 
     // The definition follows the image, never a setting.
     useEffect(() => {
-        if (!workspace) { setDefinition(null); return; }
+        if (!workspace) { setDefinition(null); setWantedXdf(null); return; }
         let cancelled = false;
-        if (!workspace.variant) { setDefinition(null); return; }
-        loadDefinition(workspace.variant)
+        const variant = workspace.variant;
+        if (!variant) { setDefinition(null); setWantedXdf(null); return; }
+        loadDefinition(variant)
             .then(loaded => {
                 if (cancelled) return;
                 setDefinition(loaded);
-                setNotice(now => (now === t.xdfNeeded ? null : now));
+                setWantedXdf(null);
             })
             .catch(error => {
                 if (cancelled) return;
-                // A missing one is not a fault: STARTUP › DEFINITION says which file it takes, and sets
-                // it. It sits below the fold after a read, so this line says where to look.
-                const missing = error instanceof DefinitionMissing;
-                setNotice(now => (missing ? now ?? t.xdfNeeded : (error as Error).message));
+                // A missing one is not a fault: CALIBRATION asks for the file where the values will be.
+                if (error instanceof DefinitionMissing) { setDefinition(null); setWantedXdf(variant); return; }
+                setNotice((error as Error).message);
                 setTab('startup');
             });
         return () => { cancelled = true; };
-    }, [workspace, xdfAsked, t]);
+    }, [workspace, xdfAsked]);
 
-    useEffect(() => {
-        let cancelled = false;
-        void missingDefinitions().then(missing => { if (!cancelled) setMissingXdf(missing); });
-        return () => { cancelled = true; };
-    }, [xdfAsked]);
     useOwnXdf(cloud.gate, askXdfAgain);
-    /** The file to set: the one for the image in hand, or either while there is none and no definition. */
-    const wantedXdf = workspace
-        ? missingXdf.filter(variant => variant === workspace.variant)
-        : missingXdf.length === VARIANTS.length ? missingXdf : [];
 
     useEffect(() => { void listSessions().then(setSessions); }, []);
 
@@ -835,7 +825,7 @@ export default function Home() {
 
     const TABS: { id: TabId; label: string; enabled: boolean }[] = [
         { id: 'startup', label: C.tabStartup, enabled: true },
-        { id: 'calibration', label: C.tabCalibration, enabled: !!workspace && !!definition },
+        { id: 'calibration', label: C.tabCalibration, enabled: !!workspace && (!!definition || !!wantedXdf) },
         { id: 'code', label: C.tabCode, enabled: !!codeModel },
     ];
 
@@ -1357,8 +1347,6 @@ export default function Home() {
                                     onRenameSession={(s, label) => void onRenameSession(s, label)}
                                     canSend={preview && !signedOut}
                                     signedOut={signedOut}
-                                    wantedXdf={wantedXdf}
-                                    onXdfSet={askXdfAgain}
                                     cloudPanel={preview ? (
                                         <CloudPanel
                                             cloud={cloud}
@@ -1377,6 +1365,7 @@ export default function Home() {
                         {tab === 'code' && codeModel && (
                             <FunctionTree model={codeModel} selected={codeFn} onSelect={setCodeFn} />
                         )}
+                        {tab === 'calibration' && wantedXdf && <XdfSetup wanted={wantedXdf} onSet={askXdfAgain} />}
                         {tab === 'calibration' && definition && workspace && coverage && (
                             /* The picture and the tree. Below 900px they take turns: the tree is
                                full width and the picture is what its collapse reveals. */
@@ -1475,7 +1464,9 @@ export default function Home() {
                                     onToggleBit={onToggleBit}
                                 />
                             ) : (
-                                <EmptyState Icon={FileCode} label={C.awaitingImage} hint={t.nothingLoaded} />
+                                wantedXdf
+                                    ? <EmptyState Icon={FileCode} label={C.awaitingXdf} />
+                                    : <EmptyState Icon={FileCode} label={C.awaitingImage} hint={t.nothingLoaded} />
                             )}
                         </div>
 
@@ -1544,7 +1535,7 @@ export default function Home() {
                 bottom, no longer landed where the press had. Here MENU stays at y=774 with it up.
                 The footer is hidden from 900px, where this is still the last row on screen. */}
             {notice && (
-                <div className={`flex-none px-4 py-2 text-[11px] ${notice === t.xdfNeeded ? 'bg-slate-900 text-slate-300' : 'bg-red-500/15 text-red-400'}`}>
+                <div className="flex-none bg-red-500/15 px-4 py-2 text-[11px] text-red-400">
                     {notice}{' '}
                     <button type="button" className={`${LABEL} ml-2 text-slate-400`} onClick={() => setNotice(null)}>
                         {C.bDismiss}
@@ -1794,8 +1785,6 @@ function StartupPane({
     onRenameSession,
     canSend,
     signedOut,
-    wantedXdf,
-    onXdfSet,
     cloudPanel,
 }: {
     link: ReturnType<typeof useSmg2Link>;
@@ -1816,9 +1805,6 @@ function StartupPane({
     /** SEND exists on the ACW build only, and not while signed out; COPY works everywhere. */
     canSend: boolean;
     signedOut: boolean;
-    /** Definition files to set on this device; none when what is needed is here. */
-    wantedXdf: readonly DefinitionVariant[];
-    onXdfSet: () => void;
     /** What this owner has saved, beside what this device holds. Null off the preview. */
     cloudPanel: React.ReactNode;
 }) {
@@ -1996,8 +1982,6 @@ function StartupPane({
                     <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{t.noChecksumNote}</p>
                 )}
             </Section>
-
-            {wantedXdf.length > 0 && <XdfSetup wanted={wantedXdf} onSet={onXdfSet} />}
 
             {definition && (
                 <Section

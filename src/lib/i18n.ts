@@ -199,11 +199,9 @@ export interface Catalog {
     noticeExport: string;
     /** The XDFs are not ours to hand out: a person sets their own, and reading and EXPORT work without. */
     xdfNote: string;
-    /** After an image is opened that no definition here can decode: where to look. */
-    xdfNeeded: string;
     xdfProblem: Record<XdfProblem, string>;
     /** The file was fine and is kept, but the image in hand needs the other one. */
-    xdfOtherLength: (needed: string) => string;
+    xdfOtherLength: string;
     xdfNotKept: (why: string) => string;
     syncExpired: string;
     syncTooLarge: string;
@@ -432,18 +430,13 @@ const EN: Catalog = {
         + 'dump is still the program area, which is what the disassembly needs.',
 
     noticeExport: 'EXPORT writes the edited .bin with its checksum corrected, and its manifest.',
-    xdfNeeded: 'Kept on this device. To decode it, set the XDF in STARTUP, under DEFINITION.',
-    xdfNote:
-        'Decoding and editing the calibration takes the MS4X Dev Team’s definition file (XDF), which this app does '
-        + 'not include. Reading from the car and EXPORT work without it. The file you choose is read and '
-        + 'kept on this device only, and sent nowhere.',
+    xdfNote: 'The definition file by the MS4X Dev Team. It stays on this device.',
     xdfProblem: {
-        'web-page': 'This is a web page, not the file. Download the file itself, then choose it.',
-        'other-edition': 'This is not the SMG II 510 definition this app was checked with, so it is not opened: '
-            + 'an address that moved would still read as a plausible number.',
-        'not-a-definition': 'This is not a definition file (XDF).',
+        'web-page': 'That is a web page. Choose the file itself.',
+        'other-edition': 'That edition has not been checked with this app, so it is not used.',
+        'not-a-definition': 'That is not an XDF.',
     },
-    xdfOtherLength: needed => `Kept. The image open now needs the other one: ${needed}.`,
+    xdfOtherLength: 'That one is for the other image size. This image needs the file named above.',
     xdfNotKept: why => `It could not be kept on this device: ${why}`,
     syncExpired:
         'Sign in to use SYNC. Nothing was sent, and the session is safe on this device — SIGN IN is '
@@ -678,18 +671,13 @@ const JA: Catalog = {
         + '途中で切れたダンプでもプログラム領域は入っており、逆アセンブルに必要なのはそこです。',
 
     noticeExport: 'EXPORT で、チェックサムを直した編集済みの .bin とマニフェストを書き出します。',
-    xdfNeeded: 'この端末に残しました。解読するには、STARTUP の DEFINITION で XDF をセットしてください。',
-    xdfNote:
-        '較正の解読と編集には、MS4X Dev Team の定義ファイル（XDF）が要ります。このアプリには入っていません。'
-        + '車からの読み出しと EXPORT は、無くても使えます。'
-        + '選んだファイルはこの端末の中だけで読んで保存し、どこにも送りません。',
+    xdfNote: 'MS4X Dev Team の定義ファイルです。端末の外には送りません。',
     xdfProblem: {
-        'web-page': 'これはウェブページで、定義ファイルではありません。ファイルそのものをダウンロードしてから選んでください。',
-        'other-edition': 'このアプリで確かめた SMG II 510 の定義ではないので、開きません。'
-            + 'アドレスが違っていても、値はそれらしく見えてしまうためです。',
-        'not-a-definition': '定義ファイル（XDF）ではありません。',
+        'web-page': 'ウェブページです。ファイルそのものを選んでください。',
+        'other-edition': 'このアプリで確かめていない版なので、使いません。',
+        'not-a-definition': 'XDF ではありません。',
     },
-    xdfOtherLength: needed => `保存しました。いま開いているイメージには、もう一つの ${needed} が要ります。`,
+    xdfOtherLength: 'もう一つの大きさ用のファイルです。このイメージには、上の名前のファイルが要ります。',
     xdfNotKept: why => `この端末に保存できませんでした：${why}`,
     syncExpired:
         'SYNC は、サインインすると使えます。何も送信していません。セッションはこの端末に残っています。'

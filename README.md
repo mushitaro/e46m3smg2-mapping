@@ -17,7 +17,7 @@ Reads the calibration of the BMW E46 M3's SMG II transmission ECU (Siemens SMG2,
 
 - Runs on: a PC (Chrome or Edge, Web Serial) or Android (Chrome, WebUSB). Not on iOS, which has neither. `/link-check` in the app says which route your device has.
 - Needs: a K+DCAN cable with the ignition on and the engine stopped — or only a file you already have.
-- To decode and edit the calibration: the MS4X Dev Team's definition file for the SMG II 510 (XDF), which the app does not include. Set yours in STARTUP › DEFINITION; it stays on your device. Reading from the car and saving to a file work without it.
+- To decode and edit the calibration: the MS4X Dev Team's definition file for the SMG II 510 (XDF), which the app does not include. CALIBRATION asks for yours once an image is open; it stays on your device. Reading from the car and saving to a file work without it.
 - Comparing with STOCK is there once you sign in.
 - No car at hand: PRACTICE MODE on the hub runs the whole path against a simulated ECU.
 

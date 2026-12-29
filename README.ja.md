@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.3.0, english 8eaa4dc4dfe3 -->
+<!-- readme: reviewed 0.3.0, english 927adfe39ba5 -->
 
 BMW E46 M3 の SMG II 変速機 ECU（Siemens SMG2、software 510、DS2 `0x32`）の較正を車から読み出し、名前の付いた値として見せ、編集したものをファイルに書き出します。TSUNAGI///M の MAPPING のツールです。
 
@@ -17,7 +17,7 @@ BMW E46 M3 の SMG II 変速機 ECU（Siemens SMG2、software 510、DS2 `0x32`�
 
 - 動くところ：PC（Chrome か Edge。Web Serial）か Android（Chrome。WebUSB）。iOS はどちらも無いので動きません。自分の端末の経路は、アプリの `/link-check` で分かります。
 - 要るもの：K+DCAN ケーブル（イグニッション ON、エンジン停止）。手元にファイルがあれば、ファイルだけでも。
-- 較正の解読と編集には、MS4X Dev Team の SMG II 510 の定義ファイル（XDF）が要ります。アプリには入っていません。ご自身のファイルを STARTUP › DEFINITION でセットすると、その端末の中だけに保存されます。車からの読み出しとファイルへの書き出しは、無くても使えます。
+- 較正の解読と編集には、MS4X Dev Team の SMG II 510 の定義ファイル（XDF）が要ります。アプリには入っていません。イメージを開くと CALIBRATION がファイルを求めるので、ご自身のものを選びます。その端末の中だけに保存されます。車からの読み出しとファイルへの書き出しは、無くても使えます。
 - STOCK との比較は、サインインすると使えます。
 - 車が無くても、ハブの PRACTICE MODE で、模擬の ECU を相手に全部の経路を試せます。
 

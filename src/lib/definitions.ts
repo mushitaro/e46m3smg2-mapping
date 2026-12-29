@@ -110,10 +110,3 @@ export function loadDefinition(variant: DefinitionVariant): Promise<LoadedDefini
     promise.catch(() => cache.delete(variant));
     return promise;
 }
-
-/** The lengths this device has no definition for. One that could not be read is not among them. */
-export async function missingDefinitions(): Promise<readonly DefinitionVariant[]> {
-    const missing = await Promise.all(VARIANTS.map(variant =>
-        loadDefinition(variant).then(() => false, error => error instanceof DefinitionMissing)));
-    return VARIANTS.filter((_, i) => missing[i]);
-}

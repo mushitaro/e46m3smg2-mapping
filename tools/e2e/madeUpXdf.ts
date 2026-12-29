@@ -1,5 +1,5 @@
-import { SMG2_OVERLAY } from '../../smg2-catalog';
-import type { DefinitionVariant } from '../xdfFile';
+import { SMG2_OVERLAY } from '@/lib/smg2-catalog/index.ts';
+import type { DefinitionVariant } from '@/lib/definitions.ts';
 
 /**
  * A made-up definition with the outline of the real one, for tests: as many items, the same first and

@@ -14,12 +14,15 @@ import { gzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { onRequestGet, onRequestPost } from '../../../functions/api/definitions/index';
-import { madeUpXdf } from './testing/madeUpXdf';
+import { madeUpXdf } from '../../../tools/e2e/madeUpXdf';
 import type { StoredXdf } from './store';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const SMALL = madeUpXdf('partial-24k');
 const FULL = madeUpXdf('full-512k');
+/** Which definitions this device cannot open. */
+const missing = async (defs: typeof import('../definitions')) => (await Promise.all((['partial-24k', 'full-512k'] as const).map(
+    async v => (await defs.loadDefinition(v).then(() => null, (e: Error) => e))?.name === 'DefinitionMissing' ? [v] : []))).flat();
 const ME = 'account-0001', OTHER = 'account-0002';
 
 // One device's storage, in place of IndexedDB.
@@ -134,13 +137,14 @@ describe('which file is accepted', () => {
 describe('a device with nobody signed in', () => {
     it('is told which file is missing, asks the server nothing, and opens it once set', async () => {
         const asked = open(server(), null);
-        const { loadDefinition, missingDefinitions } = await import('../definitions');
+        const definitions = await import('../definitions');
+        const { loadDefinition } = definitions;
         const { setXdfFile } = await import('./sources');
-        expect(await missingDefinitions()).toEqual(['partial-24k', 'full-512k']);
+        expect(await missing(definitions)).toEqual(['partial-24k', 'full-512k']);
         await expect(loadDefinition('partial-24k')).rejects.toMatchObject({ name: 'DefinitionMissing' });
 
         expect(await setXdfFile(new Blob([SMALL]))).toBe('partial-24k');
-        expect(await missingDefinitions()).toEqual(['full-512k']);
+        expect(await missing(definitions)).toEqual(['full-512k']);
         const loaded = await loadDefinition('partial-24k');
         expect(loaded.definition.items.length).toBeGreaterThan(111);
         expect(loaded.file).toBe('Siemens_SMG_II_510_24K.xdf');
@@ -157,10 +161,10 @@ describe('a device with nobody signed in', () => {
         const { setXdfFile } = await import('./sources');
         await setXdfFile(new Blob([SMALL]));
         device.set('file:partial-24k', { ...device.get('file:partial-24k')!, text: SMALL.replace('Made up 0xD001', 'Made up 0xD009') });
-        const { missingDefinitions } = await import('../definitions');
-        expect(await missingDefinitions()).toContain('partial-24k');
+        const definitions = await import('../definitions');
+        expect(await missing(definitions)).toContain('partial-24k');
         await setXdfFile(new Blob([SMALL]));
-        expect(await missingDefinitions()).not.toContain('partial-24k');
+        expect(await missing(definitions)).not.toContain('partial-24k');
     });
 });
 
@@ -180,7 +184,7 @@ describe('one account, several devices', () => {
         const phone = await fresh(api, ME);
         expect(phone.result).toBe('updated');
         expect([...device.keys()].sort()).toEqual(['account:full-512k', 'account:partial-24k']);
-        expect(await phone.definitions.missingDefinitions()).toEqual([]);
+        expect(await missing(phone.definitions)).toEqual([]);
 
         const again = await fresh(api, ME);
         expect(again.result).toBe('current');
@@ -188,7 +192,7 @@ describe('one account, several devices', () => {
 
         const garage = await fresh(api, ME, { offline: true });
         expect(garage.result).toBe('unreachable');
-        expect(await garage.definitions.missingDefinitions()).toEqual([]);
+        expect(await missing(garage.definitions)).toEqual([]);
         expect((await garage.definitions.loadDefinition('full-512k')).variant).toBe('full-512k');
     });
 
@@ -199,7 +203,7 @@ describe('one account, several devices', () => {
         const other = await fresh(api, OTHER, { carried: true });
         expect(other.result).toBe('not-named');
         expect(device.size).toBe(0);
-        expect(await other.definitions.missingDefinitions()).toEqual(['partial-24k', 'full-512k']);
+        expect(await missing(other.definitions)).toEqual(['partial-24k', 'full-512k']);
         expect(other.asked.filter(a => a.startsWith('POST'))).toEqual([]);
     });
 
@@ -217,7 +221,7 @@ describe('one account, several devices', () => {
         device.set('account:full-512k', { ...device.get('account:full-512k')!, text: FULL.slice(0, 5000) });
         const again = await fresh(api, ME);
         expect(again.result).toBe('updated');
-        expect(await again.definitions.missingDefinitions()).toEqual([]);
+        expect(await missing(again.definitions)).toEqual([]);
     });
 
     it('does not let a damaged download take the place of anything', async () => {
