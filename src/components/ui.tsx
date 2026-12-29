@@ -359,64 +359,77 @@ export function Section({
 }
 
 /**
- * The one file input: a dashed drop area that is also the click target.
+ * Where a file goes in: the name of the file on the left, the press on the right, one rule under
+ * both. The rule is the only thing drawn, and it says the state: blue under a pointer or a file being
+ * dragged, red when the last file was not the one.
  *
- * `components.md` -> DropZone. This app had a `CHOOSE .BIN` text button in a section header AND,
- * underneath it, a 160px empty placeholder reading `AWAITING BINARY FILE` — while the WORKSPACE
- * column one pane across showed *the same placeholder with the same words*. Two identical
- * statements on one screen, and neither of them was droppable.
+ * It looks like a reading that is not there yet, because that is what it is. There is no box: a box
+ * is what every upload form on the web draws. There is no ring either: the ring is the hub's, and a
+ * screen has one next thing to press.
  *
- * One component now: it states what it wants, accepts a drop or a click, and disappears the moment
- * there is a workspace — so the screen never says "awaiting" twice, or at all once something is
- * loaded.
- *
- * The input is a transparent overlay rather than a sibling, which is what makes the whole area a
- * click target without a `<label for>` dance.
+ * The press is the whole line; the drop is everything `className` gives it, which can be the pane.
+ * The input is a transparent overlay rather than a sibling, so the line is the click target without
+ * a `<label for>`.
  */
 export function DropZone({
-    Icon,
     label,
-    hint,
+    name,
+    note,
+    problem,
     accept,
     onFile,
+    className = '',
+    children,
 }: {
-    Icon: LucideIcon;
-    /** Instrument shorthand — what this wants. */
+    /** Instrument shorthand: the press. */
     label: string;
+    /** The file it wants, as a file name. */
+    name: string;
     /** One line in the reader's language. */
-    hint?: string;
+    note?: string;
+    /** What was wrong with the last file. It takes the place of `note`. */
+    problem?: string | null;
     accept: string;
     onFile: (file: File) => void;
+    className?: string;
+    children?: React.ReactNode;
 }) {
     const [over, setOver] = React.useState(false);
+    const rule = over ? 'border-blue-400' : problem ? 'border-red-400' : 'border-slate-700 hover:border-blue-400';
     return (
         <div
             onDragOver={event => { event.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
+            // Going onto a child also leaves the parent, and the rule would flicker.
+            onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
             onDrop={event => {
                 event.preventDefault();
                 setOver(false);
                 const file = event.dataTransfer.files?.[0];
                 if (file) onFile(file);
             }}
-            className={`relative flex min-h-[128px] flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-6 text-center transition-colors ${
-                over ? 'border-blue-400 bg-slate-800' : 'border-slate-600 hover:border-blue-400 hover:bg-slate-800'
-            }`}
+            className={`flex flex-col ${className}`}
         >
-            <Icon className="mb-3 size-6 text-slate-600" />
-            <p className="font-mono text-xs uppercase tracking-wider text-slate-400">{label}</p>
-            {hint && <p className="mt-1 max-w-[44ch] text-[11px] leading-relaxed text-slate-600">{hint}</p>}
-            <input
-                type="file"
-                accept={accept}
-                aria-label={label}
-                onChange={event => {
-                    const file = event.target.files?.[0];
-                    if (file) onFile(file);
-                    event.target.value = '';
-                }}
-                className="absolute inset-0 cursor-pointer opacity-0"
-            />
+            <div className={`group relative flex h-[44px] shrink-0 items-center gap-4 border-b transition-colors focus-within:border-blue-400 ${rule}`}>
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-400">{name}</span>
+                <span className={`${LABEL} shrink-0 text-blue-400 transition-colors group-hover:text-blue-300`}>{label}</span>
+                <input
+                    type="file"
+                    accept={accept}
+                    aria-label={label}
+                    onChange={event => {
+                        const file = event.target.files?.[0];
+                        if (file) onFile(file);
+                        event.target.value = '';
+                    }}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                />
+            </div>
+            {(note || problem) && (
+                <p role="status" className={`mt-3 min-h-[36px] text-[11px] leading-relaxed ${problem ? 'text-red-400' : 'text-slate-500'}`}>
+                    {problem ?? note}
+                </p>
+            )}
+            {children}
         </div>
     );
 }

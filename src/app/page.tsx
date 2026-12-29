@@ -1948,7 +1948,7 @@ function StartupPane({
 
             <Section title={C.secOpenImage} note={t.openImageNote(CALIBRATION_WINDOW.length.toLocaleString())}>
                 {!workspace && (
-                    <DropZone Icon={FileCode} label={C.bChooseBin} hint={t.dropHint} accept=".bin" onFile={onFile} />
+                    <DropZone label={C.bChooseBin} name="*.bin" accept=".bin" onFile={onFile} />
                 )}
                 {workspace && (
                     <div className="flex flex-wrap gap-x-6 gap-y-3">

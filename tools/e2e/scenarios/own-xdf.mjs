@@ -26,7 +26,13 @@ export const scenarios = [
             await sees(t, /for the other image size/);
             assert.equal(await xdfZone(t).count(), 1);
 
-            await chooseXdf(t, t.xdf('partial-24k'));
+            // The right one is dropped, on the empty part of the pane and not on the line.
+            await xdfZone(t).evaluate((input, text) => {
+                const pane = input.parentElement.parentElement;
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(new File([text], 'definition.xdf'));
+                for (const type of ['dragover', 'drop']) pane.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+            }, t.xdf('partial-24k'));
             await xdfZone(t).waitFor({ state: 'detached' });
             await openTable(t);
             assert.deepEqual(await shown(t), expected(t), 'the values are there, in the same place');

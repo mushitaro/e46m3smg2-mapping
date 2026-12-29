@@ -164,7 +164,6 @@ export interface Catalog {
     phZbNumber: string;
     undocumentedBitsNote: string;
     addedByCatalog: string;
-    dropHint: string;
     offlineBuildNote: string;
     noItemsMatch: string;
     pickAnItem: string;
@@ -398,7 +397,6 @@ const EN: Catalog = {
         + 'could not be attributed to it. They are shown because rendering only the documented '
         + 'bits would imply the rest are zero.',
     addedByCatalog: 'Added by this project, not by the community definition. TunerPro will not show it.',
-    dropHint: 'Drop a .bin here, or click to choose one.',
     offlineBuildNote: 'The browser reports no network, so every file is being served from the cache and this build cannot change — a redeploy will not reach this tab until it is online again and reloaded.',
     noItemsMatch: 'Nothing matches. Clear the search or the category to see the rest.',
     pickAnItem: 'Pick a parameter from the list to read and edit it.',
@@ -639,7 +637,6 @@ const JA: Catalog = {
         + '効いたかどうかを確かめる手段もないため、あとで車が変わってもそれに帰属できません。'
         + '文書化された分だけを描くと残りがゼロだと言っていることになるので、全ビットを出しています。',
     addedByCatalog: 'コミュニティ定義には無く、本プロジェクトが追加した項目です。TunerPro には表示されません。',
-    dropHint: '.bin をここにドロップ、またはクリックして選択します。',
     offlineBuildNote: 'ブラウザがネットワーク無しと報告しています。すべてキャッシュから配信されているため、このビルドは変わりません。再デプロイしても、オンラインに戻して読み込み直すまでこのタブには届きません。',
     noItemsMatch: '該当がありません。検索かカテゴリを解除すると残りが出ます。',
     pickAnItem: '一覧からパラメータを選ぶと、読み取りと編集ができます。',
