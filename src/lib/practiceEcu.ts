@@ -2,7 +2,7 @@
  * PRACTICE mode: a simulated SMG II, driven through the real link.
  *
  * This exists so the connect -> probe -> read sequence can be rehearsed, and so the read loop can
- * be exercised, without a car. It is a simulated DEVICE — `WebSerialTransport`, `Ds2Link` and
+ * be exercised, without a car. It is a simulated DEVICE — `WebSerialCable`, `Ds2Link` and
  * `Smg2ReadLink` are the production classes, so framing, echo verification, retries and the
  * address probe are genuinely running. A mock of the link would prove only that the UI renders.
  *
@@ -103,7 +103,7 @@ export function buildPracticeImage(): Uint8Array {
 }
 
 /**
- * A `requestPort` for `WebSerialTransport` backed by the practice device.
+ * A `requestPort` for `WebSerialCable` backed by the practice device.
  *
  * Only read controls are answered with data. Anything else gets a bare ACK, and since
  * `@tsunagi/ds2-smg2` refuses to compose a write telegram at all, nothing ever reaches that path.

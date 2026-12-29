@@ -96,6 +96,9 @@ Everything else: the DS2 link and transports, the XDF engine, the C16x decoder, 
 identification, the write-telegram builder (which the app does not send — `canWriteToEcu` is
 false), the app, and the analysis documents in `docs/`. MIT.
 
+`packages/vehicle-link` is a copy of the `tsunagi-vehicle-link` repository (MIT, the same author).
+Its `PROVENANCE.md` says where each file and each number comes from.
+
 `packages/ds2-core` is a vendored copy of the same package in
 [E46M3-Monitoring](https://github.com/mushitaro/E46M3-Monitoring) (MIT, the same author);
 `scripts/verify-ds2-core-sync.mjs` keeps the two identical.

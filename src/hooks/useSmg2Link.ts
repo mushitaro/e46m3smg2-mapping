@@ -14,7 +14,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Ds2Address,
     Ds2Link,
-    WebSerialTransport,
     type Ds2ByteTransport,
 } from '@tsunagi/ds2-core';
 import {
@@ -31,7 +30,10 @@ import {
     type ReadResult,
 } from '@tsunagi/ds2-smg2';
 
+import { WebSerialCable } from '@tsunagi/vehicle-link';
 import {
+    CableTransport,
+    DS2_LINE,
     TracingTransport,
     createDs2Transport,
     describeTransport,
@@ -229,10 +231,10 @@ export function useSmg2Link(): Smg2LinkApi {
 
             // One decision, one place. `createDs2Transport` builds Web Serial or the FTDI/WebUSB
             // backend from the same rule the UI reports — so the route the screen names is the route
-            // that runs. Practice keeps ds2-core's simulated port behind the same Web Serial
-            // transport, which is what makes it exercise the real buffering rather than a mock.
+            // that runs. Practice puts ds2-core's simulated port behind the same Web Serial
+            // cable, which is what makes it exercise the real buffering rather than a mock.
             const base: Ds2ByteTransport = practice
-                ? new WebSerialTransport({ requestPort: practiceRequestPort().requestPort })
+                ? new CableTransport(new WebSerialCable(DS2_LINE, { requestPort: practiceRequestPort().requestPort }))
                 : createDs2Transport();
             // Wrapped so every byte the link writes and reads is recorded. It sits between the link
             // and the backend, so a phone's trace and a laptop's trace are produced by one code path

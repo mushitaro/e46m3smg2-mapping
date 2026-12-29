@@ -1,17 +1,12 @@
 /**
- * @tsunagi/ds2-transport — byte transports for DS2.
+ * @tsunagi/ds2-transport — DS2 over the cables of @tsunagi/vehicle-link.
  *
- * One contract (`Ds2ByteTransport`, declared in @tsunagi/ds2-core), two backends, and the rule that
- * picks between them. The shared half — buffering, the parked waiter, readExact, fault latching —
- * lives in `BufferedByteTransport` so the phone and the laptop cannot drift on it.
- *
- * This replaced a `SerialPortLike` adapter that fed the WebUSB cable into a stream-based transport.
- * That arrangement gave the two platforms different buffering and different recovery, and shipped a
- * routing bug that sent Android to a Web Serial implementation which cannot see a USB cable.
+ * The cables live in another repository, which every app copies. What is left here belongs to this
+ * app: the line settings of DS2, which route to take and how the screen says it, and the trace.
  */
 
-export { BufferedByteTransport, TransportError } from './bufferedByteTransport';
-export { WebUsbFtdiTransport, FtdiLineError, FTDI_VENDOR_ID } from './webUsbFtdiTransport';
+export { FTDI_VENDOR_ID } from '@tsunagi/vehicle-link';
+export { CableTransport, DS2_LINE } from './cableTransport';
 export {
     createDs2Transport,
     describeTransport,
@@ -28,4 +23,3 @@ export {
     type TraceSnapshot,
     type TracingOptions,
 } from './tracingTransport';
-export { getUsb, isWebUsbSupported, type UsbDeviceLike, type UsbLike } from './webusb';

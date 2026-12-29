@@ -60,7 +60,7 @@ SYNC で自分のアカウントに保存でき、運営者は `npm run pull` �
 
 ハードウェア無しで全経路を試すには、ハブの **PRACTICE MODE**。
 シミュレートされるのは**デバイス**であって、リンクではありません
-（`WebSerialTransport` / `Ds2Link` / `Smg2ReadLink` は本番クラスがそのまま動きます）。
+（`WebSerialCable` / `Ds2Link` / `Smg2ReadLink` は本番クラスがそのまま動きます）。
 
 ## 構成
 
@@ -69,7 +69,9 @@ packages/
   ds2-core/         E46M3-Diagnosis からのベンダーコピー（一次ソースは向こう）
                     verify:ds2-core-sync がハッシュ不一致でビルドを落とす
   ds2-smg2/         SMG II 固有: メモリ配置・読取専用リンク・アドレス空間 PROBE
-  ds2-transport/    バイトトランスポート2種と経路判定。Tuner の byteTransport.ts 系を移植
+  vehicle-link/     ケーブル（Web Serial・WebUSB + FTDI）。tsunagi-vehicle-link リポジトリの複製で、
+                    verify:vehicle-link-sync が packages/VENDOR.json と違えばビルドを落とす
+  ds2-transport/    ケーブルの上の DS2: 回線の設定・経路判定と画面の文・通信の記録
   xdf-engine/       XDF パーサ / バリデータ / コーデック（ECU 非依存、エンディアンは定義から）
 functions/          Cloudflare Pages Functions: ゲート（_middleware.ts・_owner-gate/）と
                     SYNC API（/api/extractions・/api/diagnostics。持ち主ごとに分けて保存・一覧・取得・削除）

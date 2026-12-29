@@ -37,6 +37,8 @@ D1（`smg2-tuner-runs`、binding `RUNS_DB`、`migrations/`）がある。
   書き込みは `@tsunagi/ds2-smg2-write` にしか無い。前者に書き込みを足さない。
 - `@tsunagi/ds2-core` は fork ではなく**複製**。`scripts/verify-ds2-core-sync.mjs` が
   上流（E46M3-Diagnosis）とのハッシュ差でビルドを落とす。直すのは上流側。
+- `packages/vehicle-link`（ケーブル）は `mushitaro/tsunagi-vehicle-link` の**複製**。ここで編集しない。向こうを直して
+  `node scripts/verify-vehicle-link-sync.mjs --update <clone>`。DS2 の回線の設定と経路の言葉は `packages/ds2-transport`。
 - `scripts/deploy.mjs` は `out/sw.js` の `SOURCE_ID` が現在のソースと一致しなければ拒む。
   この砦を迂回しない。
 - `src/components/ui.tsx` がこの系で最も揃ったプリミティブ集。新しい部品はここに足す。

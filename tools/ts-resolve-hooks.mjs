@@ -21,6 +21,7 @@ const ALIASES = [
     ['@tsunagi/ds2-smg2', 'packages/ds2-smg2/src/index.ts'],
     ['@tsunagi/ds2-smg2-write', 'packages/ds2-smg2-write/src/index.ts'],
     ['@tsunagi/ds2-transport', 'packages/ds2-transport/src/index.ts'],
+    ['@tsunagi/vehicle-link', 'packages/vehicle-link/src/index.ts'],
     ['@tsunagi/xdf-engine', 'packages/xdf-engine/src/index.ts'],
 ];
 

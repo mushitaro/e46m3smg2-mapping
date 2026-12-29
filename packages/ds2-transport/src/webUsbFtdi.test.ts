@@ -2,7 +2,7 @@
  * The mobile path, driven end to end against a simulated FTDI chip.
  *
  * A fake `UsbDeviceLike` behaving like an FT232R with a DS2 slave behind it, with the REAL
- * `WebUsbFtdiTransport`, `Ds2Link` and `Smg2ReadLink` on top. If a phone reads a different 24 KiB
+ * `WebUsbFtdiCable`, `Ds2Link` and `Smg2ReadLink` on top. If a phone reads a different 24 KiB
  * than a laptop does, it is because of something in this file's subject matter, and a mock of the
  * transport would prove nothing about any of it.
  *
@@ -23,8 +23,13 @@ import {
 } from '@tsunagi/ds2-core';
 import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
 
-import { WebUsbFtdiTransport } from './webUsbFtdiTransport';
-import type { UsbConfiguration, UsbDeviceLike, UsbInTransferResult, UsbOutTransferResult } from './webusb';
+import { WebUsbFtdiCable, type UsbDeviceLike, type UsbStatus } from '@tsunagi/vehicle-link';
+
+import { CableTransport, DS2_LINE } from './cableTransport';
+
+type UsbConfiguration = NonNullable<UsbDeviceLike['configuration']>;
+type UsbInTransferResult = { data?: DataView; status?: UsbStatus };
+type UsbOutTransferResult = { bytesWritten?: number; status?: UsbStatus };
 
 const PACKET_SIZE = 8;
 
@@ -128,7 +133,7 @@ function memoryResponder(image: Uint8Array) {
     };
 }
 
-/** `WebUsbFtdiTransport.open()` reaches for `navigator.usb`, so the fake is installed there. */
+/** `WebUsbFtdiCable.connect()` reaches for `navigator.usb`, so the fake is installed there. */
 function installUsb(device: FakeFtdi) {
     vi.stubGlobal('navigator', {
         userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140',
@@ -143,13 +148,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 async function connect(device: FakeFtdi) {
     installUsb(device);
-    const transport = new WebUsbFtdiTransport();
+    const cable = new WebUsbFtdiCable(DS2_LINE);
+    const transport = new CableTransport(cable);
     const link = new Ds2Link(transport, {
         address: Ds2Address.SMG,
         timings: { responseTimeoutMs: 500 },
     });
     await link.connect();
-    return { transport, link };
+    return { cable, transport, link };
 }
 
 describe('chip setup', () => {
@@ -177,19 +183,19 @@ describe('chip setup', () => {
         const device = new FakeFtdi(memoryResponder(makeImage()));
         device.deviceVersionMajor = 7; // FT232H
         installUsb(device);
-        await expect(new WebUsbFtdiTransport().open()).rejects.toThrow(/Unsupported FTDI chip/);
+        await expect(new WebUsbFtdiCable(DS2_LINE).connect()).rejects.toThrow(/Unsupported FTDI chip/);
     });
 
     it('says plainly that iOS cannot do this', async () => {
         vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone) Safari' });
-        await expect(new WebUsbFtdiTransport().open()).rejects.toThrow(/iOS supports neither/);
+        await expect(new WebUsbFtdiCable(DS2_LINE).connect()).rejects.toThrow(/iOS supports neither/);
     });
 
     it('changes baud on the open handle, unlike Web Serial', async () => {
         const device = new FakeFtdi(memoryResponder(makeImage()));
-        const { transport } = await connect(device);
-        expect(transport.reopenIsInPlace()).toBe(true);
-        await transport.reopen(125000);
+        const { cable } = await connect(device);
+        expect(cable.keepsLineOnBaudChange).toBe(true);
+        await cable.changeBaudRate(125000);
         expect(device.control.filter(c => c.request === 0x03).map(c => c.value))
             .toEqual([0x4138, 0x0018]);
     });

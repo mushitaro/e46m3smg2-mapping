@@ -31,29 +31,19 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', '.turbo']);
  * The TRANSPORT layer, which this repository owns and `ds2-core` does not get a vote on.
  *
  * Upstream absorbed a WebUSB/FTDI backend, a Web Serial backend and their shared buffering base.
- * This app already has that layer, as `@tsunagi/ds2-transport`, and it is not a copy of upstream's:
- * they are two independent implementations of the same FTDI vendor protocol. Compared feature by
- * feature they are equivalent — the SIO command set, `FTDI_DATA_8E1`, the DTR/RTS-low modem word,
- * the 16 ms latency timer, all four LSR line-status bits and `FtdiLineError`, the AM/BM/R chip-family
- * gate, the baud divisor table, `reopen`/`reopenIsInPlace`/`purge`/`recoverRead`. The one thing
- * upstream has and this does not is `setLatencyTimer('log'|'idle')`, which a datalog arms; this app
- * has no datalog yet.
+ * This app has that layer already: the cables in `@tsunagi/vehicle-link`, a copy of their own
+ * repository, and `@tsunagi/ds2-transport` on top of them. Taking upstream's files as well would put
+ * a second implementation here that nothing imports.
  *
- * What is NOT equivalent is the provenance. **The bytes of this project's only real SMG II
- * extractions came off the cable through `ds2-transport`** — 24,576 B in 205 telegrams with zero
- * retries, and the 512 KiB image in 4,370 telegrams, both over WebUSB/FTDI on Android
- * (`docs/first-real-extraction.md`). Adopting upstream's copy would swap a proven path for an
- * unproven one to remove a duplication the compiler cannot even see, since nothing here imports it.
+ * The reads on record (docs/first-real-extraction.md) came through the transport before
+ * vehicle-link. The new one has to repeat one 24 KiB read with the SHA-256 on record before it is
+ * deployed.
  *
  * So these five are declared out of scope rather than vendored. Named individually and asserted
  * below, NOT globbed: the whole value of this gate is that everything it does not name still fails
  * the build, and a pattern would quietly widen as upstream grows.
  *
- * The other half of this decision — replacing `ds2-core/transport.ts`, which is the pre-refactor
- * Web Serial backend with its buffering still inline, with upstream's 200-line version on top of
- * the shared base — is deliberately NOT done here. That path is what a desktop read goes through,
- * and its provenance cannot be inherited by reading a diff; it needs one 24 KiB read whose SHA-256
- * matches the one on record. Until then the old one stays, and this comment is the record of why.
+ * `ds2-core/transport.ts` stays because the package's own tests drive it. The app does not use it.
  */
 const TRANSPORT_OWNED_HERE = [
     'src/webUsbFtdiTransport.ts',
@@ -65,7 +55,7 @@ const TRANSPORT_OWNED_HERE = [
      *  the Web Serial implementation still in this copy is written against the wider one. */
     'src/byteTransport.ts',
     /** The Web Serial backend — this copy is the PRE-REFACTOR one, with its buffering still inline.
-     *  Replacing it is part B, and it is gated on a real desktop read, not on a diff. */
+     *  Only the tests of ds2-core and ds2-smg2 use it. */
     'src/transport.ts',
 ];
 
@@ -73,8 +63,8 @@ const TRANSPORT_OWNED_HERE = [
  * Files upstream changed only in order to wire the second backend in.
  *
  * These are not transport code, and exempting them has a cost worth writing down: **upstream
- * changes to the DS2 simulator and to the link test suite will not be noticed here** until part B
- * lands and this list shrinks. They are here because each one now names a module this package does
+ * changes to the DS2 simulator and to the link test suite will not be noticed here** until this
+ * list shrinks. They are here because each one now names a module this package does
  * not have — `index.ts` re-exports it, `simulator.ts` imports `ftdiSimulator`, and `link.test.ts`
  * runs the whole protocol suite over both backends — so none of the three can be taken without
  * taking the transport with it.
@@ -148,7 +138,7 @@ for (const rel of OUT_OF_SCOPE) {
 }
 /**
  * And one that appears LOCALLY is the fork this file exists to prevent: it would mean a second
- * copy of the transport inside `ds2-core`, beside the one in `ds2-transport`.
+ * copy of the transport inside `ds2-core`, beside the one in `vehicle-link`.
  */
 for (const rel of MUST_NOT_EXIST_LOCALLY) {
     if (local.has(rel)) problems.push(`out-of-scope file is present locally (fork risk): ${rel}`);
@@ -173,4 +163,4 @@ if (problems.length) {
 
 // Stated, never implied. An exemption nobody is reminded of is an exemption nobody re-examines.
 console.log(`[ds2-core-sync] ${local.size} files identical to upstream; `
-    + `${OUT_OF_SCOPE.size} transport files out of scope (owned by @tsunagi/ds2-transport).`);
+    + `${OUT_OF_SCOPE.size} transport files out of scope (owned by @tsunagi/vehicle-link).`);
