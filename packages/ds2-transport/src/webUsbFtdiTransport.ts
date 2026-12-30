@@ -22,7 +22,7 @@
 
 import type { Ds2ByteTransport } from '@tsunagi/ds2-core';
 
-import { BufferedByteTransport, TransportError } from './bufferedByteTransport';
+import { BufferedByteTransport, CableGoneError, TransportError } from './bufferedByteTransport';
 import { getUsb, type UsbDeviceLike } from './webusb';
 
 export const FTDI_VENDOR_ID = 0x0403;
@@ -136,6 +136,13 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
      */
     private skipLineStatusOnce = true;
     private baudRate: number;
+    /** The cable left the phone. Said by the browser, once; nothing on this handle can work again. */
+    private gone = false;
+    private readonly onDisconnect = (event: { device: UsbDeviceLike }): void => {
+        if (event.device !== this.device) return;
+        this.gone = true;
+        this.latch(new CableGoneError());
+    };
 
     constructor(baudRate = 9600) {
         super();
@@ -165,6 +172,9 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
         // a NotFoundError the caller should show as "cancelled", not as a driver failure.
         const device = granted[0] ?? await usb.requestDevice({ filters: [{ vendorId: FTDI_VENDOR_ID }] });
         this.device = device;
+        this.gone = false;
+        usb.removeEventListener?.('disconnect', this.onDisconnect);
+        usb.addEventListener?.('disconnect', this.onDisconnect);
 
         if (!device.opened) await device.open();
         if (!device.configuration) await device.selectConfiguration(1);
@@ -190,6 +200,7 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
     }
 
     async close(): Promise<void> {
+        getUsb()?.removeEventListener?.('disconnect', this.onDisconnect);
         this.pumpActive = false;
         this.releaseWaiter();
         try { await this.pumpExited; } catch { /* the pump's error already latched */ }
@@ -225,6 +236,7 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
 
     async write(bytes: Uint8Array): Promise<void> {
         const device = this.device;
+        if (this.gone) throw new CableGoneError();
         if (!device) throw new TransportError('USB device is not open');
         this.timing?.writeStart(performance.now());
         const result = await device.transferOut(this.outEndpoint, bytes);
@@ -254,6 +266,7 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
      * sized to the break/idle condition on the wire, not to anything about the host API.
      */
     async recoverRead(settleMs = 100): Promise<void> {
+        if (this.gone) throw new CableGoneError();
         if (!this.device) throw new TransportError('USB device is not open');
         this.pumpActive = false;
         this.releaseWaiter();

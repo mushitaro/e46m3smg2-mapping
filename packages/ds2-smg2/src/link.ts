@@ -118,6 +118,8 @@ export interface Smg2LinkOptions {
     readonly chunkSize?: number;
     /** Called before each request so the caller can time or trace it. */
     readonly onExchange?: (control: number, payloadLength: number) => void;
+    /** Whether a failure was the cable leaving. Such a request is not asked again: nobody is there to answer. */
+    readonly isGone?: (error: unknown) => boolean;
 }
 
 /** Pause before asking again, times the attempt number. The same as `Ds2Timings.retryDelayMs`. */
@@ -150,6 +152,8 @@ export class Smg2ReadLink {
     /** An answer to an earlier request may still be on its way. */
     private answerOwed = false;
     private settleCount = 0;
+    /** The failure that said the cable left. Nothing on this link can be answered after it. */
+    private goneWith: unknown = null;
 
     constructor(link: Ds2Link, options: Smg2LinkOptions = {}) {
         if (link.address !== SMG2_ADDRESS) {
@@ -189,6 +193,7 @@ export class Smg2ReadLink {
         if (!ALLOWED_CONTROLS.has(control)) {
             throw new Error(`control 0x${control.toString(16)} is not on the SMG II read-only allow list`);
         }
+        if (this.goneWith) throw this.goneWith;
         this.options.onExchange?.(control, payload.length);
         let lastError: unknown;
         for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -201,6 +206,10 @@ export class Smg2ReadLink {
                 return await this.link.exchangeWithRetry(control, payload, { attempts: 1, tolerateBusy: true });
             } catch (error) {
                 lastError = error;
+                if (this.options.isGone?.(error)) {
+                    this.goneWith = error;
+                    throw error;
+                }
                 this.answerOwed = true;
                 if (attempt < attempts) await new Promise(done => setTimeout(done, RESEND_PAUSE_MS * attempt));
             }

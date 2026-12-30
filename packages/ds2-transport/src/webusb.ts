@@ -68,6 +68,8 @@ export interface UsbDeviceLike {
 export interface UsbLike {
     getDevices(): Promise<UsbDeviceLike[]>;
     requestDevice(options: { filters: { vendorId?: number; productId?: number }[] }): Promise<UsbDeviceLike>;
+    addEventListener?(type: 'disconnect', listener: (event: { device: UsbDeviceLike }) => void): void;
+    removeEventListener?(type: 'disconnect', listener: (event: { device: UsbDeviceLike }) => void): void;
 }
 
 export function getUsb(): UsbLike | undefined {

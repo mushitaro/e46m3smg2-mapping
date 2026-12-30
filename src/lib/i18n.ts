@@ -138,7 +138,7 @@ export interface Catalog {
     verify: string;
     noticeReadFull: (min: string) => string;
     noticeReadFullVerify: (min: string) => string;
-    partialKept: (bytes: string) => string;
+    linkTrouble: Record<'lost', string>;
     shareBusy: string;
     shareDone: (kib: string) => string;
     sharePractice: string;
@@ -348,7 +348,7 @@ const EN: Catalog = {
     verify: 'Verify (2 passes)',
     noticeReadFull: m => `524,288 bytes, single pass, NOT verified. About ${m} minutes at 9600.`,
     noticeReadFullVerify: m => `524,288 bytes, read twice and compared. About ${m} minutes at 9600.`,
-    partialKept: b => `The read failed but ${b} bytes arrived and were kept. Marked PARTIAL.`,
+    linkTrouble: { lost: 'The cable came loose. Plug it in again.' },
     shareBusy: 'Compressing and uploading…',
     shareDone: k => `Uploaded ${k} KiB. Pull it with \`npm run pull\`.`,
     sharePractice:
@@ -585,7 +585,7 @@ const JA: Catalog = {
     verify: '検証（2 パス）',
     noticeReadFull: m => `524,288 バイトを 1 パスで読みます（未検証）。9600 で約 ${m} 分。`,
     noticeReadFullVerify: m => `524,288 バイトを 2 回読んで照合します。9600 で約 ${m} 分。`,
-    partialKept: b => `読み取りは失敗しましたが、届いた ${b} バイトを保持しました（PARTIAL）。`,
+    linkTrouble: { lost: 'ケーブルの接続が切れました。差し直してください。' },
     shareBusy: '圧縮してアップロード中…',
     shareDone: k => `${k} KiB を送信しました。\`npm run pull\` で取り出せます。`,
     sharePractice:
