@@ -19,8 +19,9 @@
  * to a phone. Do not re-derive it.
  */
 
-import { WebSerialTransport, type Ds2ByteTransport } from '@tsunagi/ds2-core';
+import type { Ds2ByteTransport } from '@tsunagi/ds2-core';
 
+import { SerialCable } from './serialCable';
 import { WebUsbFtdiTransport } from './webUsbFtdiTransport';
 
 /**
@@ -125,7 +126,7 @@ export function describeTransport(a: TransportAvailability): string {
 export function createDs2Transport(): Ds2ByteTransport {
     switch (detectTransportKind()) {
         case 'web-serial':
-            return new WebSerialTransport();
+            return new SerialCable();
         case 'web-usb-ftdi':
             return new WebUsbFtdiTransport();
         default:

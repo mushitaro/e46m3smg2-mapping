@@ -23,6 +23,7 @@ import {
 } from '@tsunagi/ds2-core';
 import { Smg2ReadLink } from '@tsunagi/ds2-smg2';
 
+import { isCableGone } from './bufferedByteTransport';
 import { WebUsbFtdiTransport } from './webUsbFtdiTransport';
 import type { UsbConfiguration, UsbDeviceLike, UsbInTransferResult, UsbOutTransferResult } from './webusb';
 
@@ -128,6 +129,9 @@ function memoryResponder(image: Uint8Array) {
     };
 }
 
+/** Who asked the browser to be told that a device left. */
+const onUnplug = new Set<(event: { device: UsbDeviceLike }) => void>();
+
 /** `WebUsbFtdiTransport.open()` reaches for `navigator.usb`, so the fake is installed there. */
 function installUsb(device: FakeFtdi) {
     vi.stubGlobal('navigator', {
@@ -135,11 +139,13 @@ function installUsb(device: FakeFtdi) {
         usb: {
             getDevices: async () => [device],
             requestDevice: async () => device,
+            addEventListener: (_: string, heard: (event: { device: UsbDeviceLike }) => void) => { onUnplug.add(heard); },
+            removeEventListener: (_: string, heard: (event: { device: UsbDeviceLike }) => void) => { onUnplug.delete(heard); },
         },
     });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); onUnplug.clear(); });
 
 async function connect(device: FakeFtdi) {
     installUsb(device);
@@ -240,4 +246,40 @@ describe('line faults', () => {
         expect(transport.hasReadError()).toBe(true);
         expect(transport.peekReadError()?.name).toBe('ParityError');
     }, 20_000);
+});
+
+describe('the cable is pulled', () => {
+    it('ends the read at once, sends nothing more, and says it was the cable', async () => {
+        const image = makeImage();
+        const device = new FakeFtdi(request => {
+            if (device.requests.length === 5) {
+                setTimeout(() => onUnplug.forEach(heard => heard({ device })), 0);
+                return null;
+            }
+            return memoryResponder(image)(request);
+        });
+        const { transport, link } = await connect(device);
+        const seen: unknown[] = [];
+        const smg2 = new Smg2ReadLink(link, {
+            chunkSize: 100,
+            isGone: error => { seen.push(error); return isCableGone(error); },
+        });
+
+        const t0 = Date.now();
+        await expect(smg2.readRange(0, 0, 4000)).rejects.toMatchObject({ bytesDone: 400, retries: 0 });
+        // One answer is waited for up to 500 ms here, and it is not waited for.
+        expect(Date.now() - t0).toBeLessThan(400);
+        expect(device.requests).toHaveLength(5);
+        expect(seen).toHaveLength(1);
+        await transport.close();
+        expect(onUnplug.size).toBe(0);
+    });
+
+    it('leaves another device alone', async () => {
+        const device = new FakeFtdi(memoryResponder(makeImage()));
+        const { link } = await connect(device);
+        onUnplug.forEach(heard => heard({ device: new FakeFtdi(() => null) }));
+        await expect(new Smg2ReadLink(link, { chunkSize: 100, isGone: isCableGone }).readRange(0, 0, 400))
+            .resolves.toMatchObject({ retries: 0 });
+    });
 });

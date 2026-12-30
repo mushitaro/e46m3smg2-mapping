@@ -16,13 +16,37 @@
  * Subclasses own the wire: they call `receive()` as bytes land and `latch()` when the stream faults.
  */
 
-import type { LinkTiming } from '@tsunagi/ds2-core';
+import { Ds2Error, type LinkTiming } from '@tsunagi/ds2-core';
 
 export class TransportError extends Error {
     constructor(message: string) {
         super(message);
         this.name = 'TransportError';
     }
+}
+
+/** The cable is no longer in the computer or the phone. Asking again cannot help; plugging it in can. */
+export class CableGoneError extends TransportError {
+    constructor() {
+        super('The cable was unplugged');
+        this.name = 'CableGoneError';
+    }
+}
+
+/**
+ * Whether a failure was the cable leaving, on either route.
+ *
+ * WebUSB has an event for it (`CableGoneError`). Web Serial ends the port's streams with a
+ * NetworkError, and afterwards has no stream to read at all; a break, a framing or a parity error each
+ * has its own name and leaves the port open.
+ */
+export function isCableGone(error: unknown): boolean {
+    if (error instanceof CableGoneError) return true;
+    if (!(error instanceof Ds2Error)) return false;
+    const name = (error.detail as { errorName?: unknown } | undefined)?.errorName
+        ?? (error.cause as { name?: unknown } | undefined)?.name;
+    if (error.code === 'WRITE_FAILED') return name === 'NetworkError';
+    return error.code === 'READ_FAILED' && (name === undefined || name === 'NetworkError');
 }
 
 export abstract class BufferedByteTransport {
@@ -146,6 +170,7 @@ export abstract class BufferedByteTransport {
         while (this.buffer.length < length) {
             // Name the error class too: a BreakError/FramingError (recoverable, and the signature of
             // a disturbed K-line) and a NetworkError (device gone) otherwise read identically.
+            if (this.pumpError instanceof CableGoneError) throw this.pumpError;
             if (this.pumpError) {
                 throw new TransportError(
                     `Read failed: ${this.pumpError.name} (${this.pumpError.message}); ` +

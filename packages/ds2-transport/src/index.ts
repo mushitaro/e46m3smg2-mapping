@@ -10,7 +10,8 @@
  * routing bug that sent Android to a Web Serial implementation which cannot see a USB cable.
  */
 
-export { BufferedByteTransport, TransportError } from './bufferedByteTransport';
+export { BufferedByteTransport, CableGoneError, TransportError, isCableGone } from './bufferedByteTransport';
+export { SerialCable } from './serialCable';
 export { WebUsbFtdiTransport, FtdiLineError, FTDI_VENDOR_ID } from './webUsbFtdiTransport';
 export {
     createDs2Transport,
